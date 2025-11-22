@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gameplatform-config
+  namespace: gameplatform
+data:
+  # Keycloak DB config
+  KC_DB: "mysql"
+  KC_DB_URL_HOST: "idp-mysql"
+  KC_DB_URL_PORT: "3306"
+  KC_DB_URL_DATABASE: "keycloak"
+
+  # Spring JPA
+  SPRING_JPA_HIBERNATE_DDL_AUTO: "update"
+
+  # Spring datasource URL (point to Postgres service)
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://app-postgres:5432/gameplatform"
+
+  # Anything else you want from .env that isn't secret
