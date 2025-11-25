@@ -4,7 +4,9 @@ metadata:
   name: gameplatform-config
   namespace: gameplatform
 data:
+  POSTGRES_DB: gameplatform
   # Keycloak DB config
+  MYSQL_DATABASE: keycloak
   KC_DB: "mysql"
   KC_DB_URL_HOST: "idp-mysql"
   KC_DB_URL_PORT: "3306"
@@ -15,5 +17,3 @@ data:
 
   # Spring datasource URL (point to Postgres service)
   SPRING_DATASOURCE_URL: "jdbc:postgresql://app-postgres:5432/gameplatform"
-
-  # Anything else you want from .env that isn't secret
