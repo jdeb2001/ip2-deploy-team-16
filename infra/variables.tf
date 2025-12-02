@@ -24,7 +24,7 @@ variable "node_count" {
 variable "node_machine_type" {
   description = "Machine type for GKE nodes"
   type        = string
-  default     = "e2-standard-2"
+  default     = "e2-medium-2"
 }
 variable "credentials_file" {
   description = "Path to the terraform-sa JSON key"
