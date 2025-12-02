@@ -1,8 +1,69 @@
+resource "null_resource" "gitlab_registry_secret_gameplatform" {
+    depends_on = [
+        google_container_cluster.team16_cluster
+    ]
+    
+    provisioner "local-exec" {
+        interpreter = ["/bin/bash", "-c"]
+        command = <<-EOT
+            set -euo pipefail
+
+            gcloud container clusters get-credentials team16-gke \
+            --zone ${var.zone} \
+            --project ${var.project_id}
+
+            # Ensure namespace exists
+            kubectl get namespace gameplatform >/dev/null 2>&1 || \
+            kubectl create namespace gameplatform
+
+
+            kubectl -n gameplatform create secret docker-registry gitlab-regcred-gameplatform \
+            --docker-server=registry.gitlab.com \
+            --docker-username='${var.gitlab_deploy_username_gameplatform}' \
+            --docker-password='${var.gitlab_deploy_password_gameplatform}' \
+            --docker-email='devnull@example.com' \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+
+        EOT
+
+    }
+}
+
+resource "null_resource" "gitlab_registry_secret_tictactoe" {
+  depends_on = [
+    google_container_cluster.team16_cluster
+    ]
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command = <<-EOT
+      gcloud container clusters get-credentials team16-gke \
+        --zone ${var.zone} \
+        --project ${var.project_id}
+
+        # Ensure namespace exists
+        kubectl get namespace gameplatform >/dev/null 2>&1 || \
+        kubectl create namespace gameplatform
+
+      kubectl -n gameplatform create secret docker-registry gitlab-regcred-tictactoe \
+        --docker-server=registry.gitlab.com \
+        --docker-username='${var.gitlab_deploy_username_tictactoe}' \
+        --docker-password='${var.gitlab_deploy_password_tictactoe}' \
+        --docker-email='devnull@example.com' \
+        --dry-run=client -o yaml | kubectl apply -f -
+    EOT
+  }
+}
+
+
 resource "null_resource" "apply_kubernetes_manifests" {
   # Make sure the cluster exists first
   depends_on = [
     google_container_cluster.team16_cluster,
-    google_container_node_pool.team16_nodes
+    google_container_node_pool.team16_nodes,
+    null_resource.gitlab_registry_secret_gameplatform,
+    null_resource.gitlab_registry_secret_tictactoe
   ]
 
   provisioner "local-exec" {
@@ -18,6 +79,7 @@ gcloud container clusters get-credentials ${google_container_cluster.team16_clus
 
 echo "[k8s] Applying namespace first..."
 kubectl apply -f ../k8s/00-namespace.yml
+
 
 echo "[k8s] Applying all manifests..."
 kubectl apply -f ../k8s

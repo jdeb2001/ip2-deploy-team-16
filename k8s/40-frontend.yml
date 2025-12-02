@@ -15,9 +15,11 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: registry.example.com/gameplatform/frontend:latest # <-- change me
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/gameplatform/frontend:latest # <-- change me
           ports:
             - containerPort: 3000
+      imagePullSecrets:
+        - name: gitlab-regcred-gameplatform
 ---
 apiVersion: v1
 kind: Service
