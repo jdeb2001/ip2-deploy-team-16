@@ -4,4 +4,4 @@ infra/terraform.tfstate
 infra/terraform.tfstate.backup
 *.json
 *.key
-.env
+*.env

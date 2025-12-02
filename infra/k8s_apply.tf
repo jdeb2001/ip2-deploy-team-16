@@ -56,6 +56,34 @@ resource "null_resource" "gitlab_registry_secret_tictactoe" {
   }
 }
 
+resource "null_resource" "gameplatform_secrets" {
+  depends_on = [
+    google_container_cluster.team16_cluster,
+    google_container_node_pool.team16_nodes,
+  ]
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command = <<-EOT
+      set -euo pipefail
+
+      gcloud container clusters get-credentials team16-gke \
+        --zone ${var.zone} \
+        --project ${var.project_id}
+
+      # Ensure namespace exists
+      kubectl get namespace gameplatform >/dev/null 2>&1 || \
+      kubectl create namespace gameplatform 2>/dev/null || true
+
+      # Create/update the secret from your .env file
+      kubectl -n gameplatform create secret generic gameplatform-secrets \
+        --from-env-file=../secrets/gameplatform.env \
+        --dry-run=client -o yaml | kubectl apply -f -
+    EOT
+  }
+}
+
+
 
 resource "null_resource" "apply_kubernetes_manifests" {
   # Make sure the cluster exists first
@@ -63,7 +91,8 @@ resource "null_resource" "apply_kubernetes_manifests" {
     google_container_cluster.team16_cluster,
     google_container_node_pool.team16_nodes,
     null_resource.gitlab_registry_secret_gameplatform,
-    null_resource.gitlab_registry_secret_tictactoe
+    null_resource.gitlab_registry_secret_tictactoe,
+    null_resource.gameplatform_secrets
   ]
 
   provisioner "local-exec" {
