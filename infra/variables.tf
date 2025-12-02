@@ -26,3 +26,8 @@ variable "node_machine_type" {
   type        = string
   default     = "e2-standard-2"
 }
+variable "credentials_file" {
+  description = "Path to the terraform-sa JSON key"
+  type        = string
+  default     = "C:/Users/assia/.config/gcloud/ip3-deploy-team-16-65a036788411.json"
+}
