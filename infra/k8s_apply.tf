@@ -14,7 +14,7 @@ resource "null_resource" "gitlab_registry_secret_gameplatform" {
 
             # Ensure namespace exists
             kubectl get namespace gameplatform >/dev/null 2>&1 || \
-            kubectl create namespace gameplatform
+            kubectl create namespace gameplatform || true
 
 
             kubectl -n gameplatform create secret docker-registry gitlab-regcred-gameplatform \
@@ -44,7 +44,7 @@ resource "null_resource" "gitlab_registry_secret_tictactoe" {
 
         # Ensure namespace exists
         kubectl get namespace gameplatform >/dev/null 2>&1 || \
-        kubectl create namespace gameplatform
+        kubectl create namespace gameplatform || true
 
       kubectl -n gameplatform create secret docker-registry gitlab-regcred-tictactoe \
         --docker-server=registry.gitlab.com \
@@ -84,6 +84,59 @@ resource "null_resource" "gameplatform_secrets" {
 }
 
 
+resource "null_resource" "ingress_nginx" {
+  depends_on = [
+    google_container_cluster.team16_cluster,
+    google_container_node_pool.team16_nodes,
+  ]
+
+  triggers = {
+    always_run = timestamp()
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command = <<-EOT
+      set -euo pipefail
+
+      gcloud container clusters get-credentials ${google_container_cluster.team16_cluster.name} \
+        --zone ${google_container_cluster.team16_cluster.location} \
+        --project ${var.project_id}
+
+      kubectl apply -f ../k8s/nginx/ingress-nginx.yaml
+    EOT
+  }
+}
+
+resource "null_resource" "wait_ingress_nginx" {
+  depends_on = [
+    null_resource.ingress_nginx,
+  ]
+
+  triggers = {
+    always_run = timestamp()
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command = <<-EOT
+      set -euo pipefail
+
+      echo "[ingress] Waiting for ingress-nginx controller to be Available..."
+      gcloud container clusters get-credentials ${google_container_cluster.team16_cluster.name} \
+        --zone ${google_container_cluster.team16_cluster.location} \
+        --project ${var.project_id}
+
+      kubectl -n ingress-nginx wait \
+        --for=condition=Available deployment/ingress-nginx-controller \
+        --timeout=300s
+
+      echo "[ingress] Controller is ready."
+    EOT
+  }
+}
+
+
 
 resource "null_resource" "apply_kubernetes_manifests" {
   # Make sure the cluster exists first
@@ -92,8 +145,13 @@ resource "null_resource" "apply_kubernetes_manifests" {
     google_container_node_pool.team16_nodes,
     null_resource.gitlab_registry_secret_gameplatform,
     null_resource.gitlab_registry_secret_tictactoe,
-    null_resource.gameplatform_secrets
+    null_resource.gameplatform_secrets,
+    null_resource.wait_ingress_nginx
   ]
+
+  triggers = {
+    always_run = timestamp()
+  }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
