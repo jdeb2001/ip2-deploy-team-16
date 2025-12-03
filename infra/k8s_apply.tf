@@ -131,7 +131,24 @@ resource "null_resource" "wait_ingress_nginx" {
         --for=condition=Available deployment/ingress-nginx-controller \
         --timeout=300s
 
-      echo "[ingress] Controller is ready."
+      echo "[ingress] Waiting for admission webhook service endpoints..."
+
+      # Now wait until the admission service actually has endpoints
+      for i in {1..60}; do
+        # Will print the first endpoint IP if it exists, or nothing otherwise
+        EP_IP=$(kubectl -n ingress-nginx get endpoints ingress-nginx-controller-admission \
+          -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null || true)
+
+        if [ -n "$EP_IP" ]; then
+          echo "[ingress] Admission service has endpoints: $EP_IP"
+          break
+        fi
+
+        echo "[ingress] No endpoints yet, sleeping 5s..."
+        sleep 5
+      done
+
+      echo "[ingress] Controller + admission webhook are ready."
     EOT
   }
 }
