@@ -8,7 +8,7 @@ metadata:
 spec:
   ingressClassName: nginx
   rules:
-    - host: gameplatform.example.com  # <-- change to your domain or omit if none
+    - host: gameplatform.team16.dev
       http:
         paths:
           - path: /?(.*)

@@ -60,3 +60,15 @@ variable "gitlab_deploy_password_tictactoe" {
   type        = string
   sensitive   = true
 }
+
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token with DNS edit rights for the zone"
+  type = string
+  sensitive = true
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare Zone ID for your root domain"
+  type = string
+}
+
