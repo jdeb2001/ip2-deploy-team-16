@@ -24,10 +24,51 @@ variable "node_count" {
 variable "node_machine_type" {
   description = "Machine type for GKE nodes"
   type        = string
-  default     = "e2-standard-2"
+  default     = "e2-medium-2"
 }
+
+# TODO: documenteren dat SA JSON nodig is of deze op andere plek voorzien
 variable "credentials_file" {
   description = "Path to the terraform-sa JSON key"
   type        = string
-  default     = "C:/Users/assia/.config/gcloud/ip3-deploy-team-16-65a036788411.json"
+  default     = "/home/jules/Desktop/ip3-deploy-team-16-863c426ebb9a.json"
 }
+
+
+# NIET DE TOKENS IN PLAIN TEXT IN EEN VARIABELE ZETTEN, GEBRUIK EEN .ENV
+variable "gitlab_deploy_username_gameplatform" {
+  description = "GitLab deploy token username"
+  type        = string
+  sensitive   = true
+}
+
+variable "gitlab_deploy_password_gameplatform" {
+  description = "GitLab deploy token password"
+  type        = string
+  sensitive   = true
+}
+
+variable "gitlab_deploy_username_tictactoe" {
+  description = "GitLab deploy token username for Tic Tac Toe"
+  type        = string
+  sensitive   = true
+}
+
+
+variable "gitlab_deploy_password_tictactoe" {
+  description = "GitLab deploy password for Tic Tac Toe"
+  type        = string
+  sensitive   = true
+}
+
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token with DNS edit rights for the zone"
+  type = string
+  sensitive = true
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare Zone ID for your root domain"
+  type = string
+}
+

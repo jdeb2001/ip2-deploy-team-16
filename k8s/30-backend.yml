@@ -13,9 +13,11 @@ spec:
       labels:
         app: backend-app
     spec:
+      imagePullSecrets:
+        - name: gitlab-regcred-gameplatform
       containers:
         - name: backend
-          image: registry.example.com/gameplatform/backend:latest # <-- change me
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/gameplatform/backend:latest # <-- change me
           ports:
             - containerPort: 8080
           env:
