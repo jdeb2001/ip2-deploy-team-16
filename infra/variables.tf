@@ -31,7 +31,7 @@ variable "node_machine_type" {
 variable "credentials_file" {
   description = "Path to the terraform-sa JSON key"
   type        = string
-  default     = "/home/jules/Desktop/ip3-deploy-team-16-863c426ebb9a.json"
+  default     = "/home/assia/Bureaublad/ip3-deploy-team-16-863c426ebb9a.json"
 }
 
 
