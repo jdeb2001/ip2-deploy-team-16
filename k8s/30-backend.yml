@@ -41,6 +41,32 @@ spec:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_JPA_HIBERNATE_DDL_AUTO
+
+            # Mail vars – LET OP: name = gameplatform-config, key = SPRING_MAIL_...
+            - name: SPRING_MAIL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: SPRING_MAIL_HOST
+
+            - name: SPRING_MAIL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: SPRING_MAIL_PORT
+
+            - name: SPRING_MAIL_USERNAME
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: SPRING_MAIL_USERNAME
+
+            - name: SPRING_MAIL_PASSWORD
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config      # <– hier was het fout
+                  key: SPRING_MAIL_PASSWORD      # <– en deze key moet er zeker staan
+
 ---
 apiVersion: v1
 kind: Service
