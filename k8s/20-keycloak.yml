@@ -1,4 +1,4 @@
-apiVersion: apps/v1
+apiVersion: apps/v1 
 kind: Deployment
 metadata:
   name: idp-keycloak
@@ -31,6 +31,11 @@ spec:
                   name: gameplatform-secrets
                   key: KEYCLOAK_ADMIN_PASSWORD
 
+            # >>> DIT NIEUWE STUK <<< 
+            - name: KC_HTTP_RELATIVE_PATH
+              value: "/auth"
+
+            # DB settings (laten staan zoals je ze had)
             - name: KC_DB
               valueFrom:
                 configMapKeyRef:
@@ -51,7 +56,6 @@ spec:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: KC_DB_URL_DATABASE
-
             - name: KC_DB_USERNAME
               valueFrom:
                 secretKeyRef:
