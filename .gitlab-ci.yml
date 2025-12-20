@@ -17,8 +17,11 @@ variables:
 
 workflow:
   rules: 
-  # vergeet dit niet te veranderen naar main wanneer je klaar bent met alles, is gewoon voor te testen of dit stuk al werkt
-    - if: '$CI_COMMIT_BRANCH == "jules_continuous_delivery"'
+   # als je ervoor wilt zorgen dat bij elke push naar main een nieuwe deploy gerunt wordt, dan laat je dit staan
+    #- if: '$CI_COMMIT_BRANCH == "main"'
+    #- when: never
+  # voor testing gebruik ik een manuele pipeline voorlopig
+    - if: '$CI_PIPELINE_SOURCE == "web" && $RUN_DEPLOY == "true"'
     - when: never
 
 .gcloud-kubectl:
@@ -35,14 +38,18 @@ workflow:
 # Terraform
 
 terraform:init:
-  image: hashicorp/terraform:1.9
+  image: 
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
   stage: terraform
   script:
     - cd "$TF_ROOT"
     - terraform init
 
 terraform:plan:
-  image: hashicorp/terraform:1.9
+  image: 
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
   stage: terraform
   needs: ["terraform:init"]
   script: 
