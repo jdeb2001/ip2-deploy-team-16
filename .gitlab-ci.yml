@@ -28,6 +28,7 @@ workflow:
   image: google/cloud-sdk:latest
   before_script:
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
     - gcloud config set project "$GCP_PROJECT_ID"
     - gcloud config set compute/region "$GKE_REGION"
