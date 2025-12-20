@@ -1,0 +1,59 @@
+stages:
+  - terraform
+  - deploy
+  - destroy
+
+variables:
+  TF_ROOT: "infra"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+  GCP_PROJECT_ID: "ip3-deploy-team-16"
+  GKE_REGION: "europe-west1"
+  GKE_CLUSTER_NAME: "team16-gke"
+
+  NS_GAMEPLATFORM: "gameplatform"
+  NS_TICTACTOE: "tictactoe"
+
+workflow:
+  rules: 
+  # vergeet dit niet te veranderen naar main wanneer je klaar bent met alles, is gewoon voor te testen of dit stuk al werkt
+    - if: '$CI_COMMIT_BRANCH == "jules_continous_delivery"'
+    - when: never
+
+.gcloud-kubectl:
+  image: google/cloud-sdk:latest
+  before_script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
+    - gcloud config set project "$GCP_PROJECT_ID"
+    - gcloud config set compute/region "$GKE_REGION"
+    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME"
+    - kubectl version --client=true
+    - kubectl cluster-info
+
+# Terraform
+
+terraform:init:
+  image: hashicorp/terraform:1.9
+  stage: terraform
+  script:
+    - cd "$TF_ROOT"
+    - terraform init
+
+terraform:plan:
+  image: hashicorp/terraform:1.9
+  stage: terraform
+  needs: ["terraform:init"]
+  script: 
+    - cd "$TF_ROOT"
+    - terraform init
+    - terraform plan -out=tfplan
+  artifacts:
+    paths:
+      - "$TF_ROOT/tfplan"
+    expire_in: 1 day
+
+
+# TODO: terraform apply + k8s...
+

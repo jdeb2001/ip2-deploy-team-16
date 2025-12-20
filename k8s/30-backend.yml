@@ -79,7 +79,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: gameplatform-secrets
-                  key: RABBITMQ_DEFAULT_USER
+                  key: RABBITMQ_DEFAULT_PASSWORD
             - name: SPRINT_RABBITMQ_VIRTUAL_HOST
               value: "/"
 
