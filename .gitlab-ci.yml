@@ -54,6 +54,8 @@ terraform:plan:
   stage: terraform
   needs: ["terraform:init"]
   script: 
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
     - terraform init
     - terraform plan -out=tfplan

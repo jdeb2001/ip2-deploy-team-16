@@ -28,6 +28,8 @@ variable "node_machine_type" {
 }
 
 # wordt ingevuld door GitLab secret 
+# het zou blijkbaar cleaner zijn om deze weg te laten en gewoon een export te doen binnen de CI job zelf, maar 
+# dat laat ik voorlopig voor wat het is voor nu
 variable "credentials_file" {
   description = "Path to the terraform-sa JSON key"
   type        = string
