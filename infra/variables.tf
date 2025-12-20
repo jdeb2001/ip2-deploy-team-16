@@ -27,15 +27,14 @@ variable "node_machine_type" {
   default     = "e2-medium-2"
 }
 
-# TODO: documenteren dat SA JSON nodig is of deze op andere plek voorzien
+# wordt ingevuld door GitLab secret 
 variable "credentials_file" {
   description = "Path to the terraform-sa JSON key"
   type        = string
-  default     = "/home/jules/Desktop/ip3-deploy-team-16-863c426ebb9a.json"
+  # default     = "/home/jules/Desktop/ip3-deploy-team-16-863c426ebb9a.json"
 }
 
 
-# NIET DE TOKENS IN PLAIN TEXT IN EEN VARIABELE ZETTEN, GEBRUIK EEN .ENV
 variable "gitlab_deploy_username_gameplatform" {
   description = "GitLab deploy token username"
   type        = string
