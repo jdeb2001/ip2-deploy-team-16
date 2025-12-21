@@ -70,7 +70,7 @@ terraform:apply:
   image:
     name: hashicorp/terraform:1.14
     entrypoint: [""]
-  stage: terraform
+  stage: deploy
   needs:
     - job: terraform:plan
       artifacts: true
@@ -88,11 +88,10 @@ terraform:destroy:
     name: hashicorp/terraform:1.14
     entrypoint: [""]
   stage: destroy
-  needs: ["terraform:apply"]
+  when: manual
+  needs: []
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web" && $CONFIRM_DESTROY == "true"'
-      when: manual
-    - when: never
+    - when: manual
   allow_failure: false
   script:
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json

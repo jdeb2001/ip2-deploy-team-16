@@ -4,9 +4,9 @@ resource "null_resource" "gitlab_registry_secret_gameplatform" {
     ]
     
     provisioner "local-exec" {
-        interpreter = ["/bin/bash", "-c"]
+        interpreter = ["/bin/sh", "-c"]
         command = <<-EOT
-            set -euo pipefail
+            set -eu
 
             gcloud container clusters get-credentials team16-gke \
             --zone ${var.zone} \
@@ -36,7 +36,7 @@ resource "null_resource" "gitlab_registry_secret_tictactoe" {
     ]
 
   provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
+    interpreter = ["/bin/sh", "-c"]
     command = <<-EOT
       gcloud container clusters get-credentials team16-gke \
         --zone ${var.zone} \
@@ -63,9 +63,9 @@ resource "null_resource" "gameplatform_secrets" {
   ]
 
   provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
+    interpreter = ["/bin/sh", "-c"]
     command = <<-EOT
-      set -euo pipefail
+      set -eu
 
       gcloud container clusters get-credentials team16-gke \
         --zone ${var.zone} \
@@ -95,9 +95,9 @@ resource "null_resource" "ingress_nginx" {
   }
 
   provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
+    interpreter = ["/bin/sh", "-c"]
     command = <<-EOT
-      set -euo pipefail
+      set -eu
 
       gcloud container clusters get-credentials ${google_container_cluster.team16_cluster.name} \
         --zone ${google_container_cluster.team16_cluster.location} \
@@ -118,9 +118,9 @@ resource "null_resource" "wait_ingress_nginx" {
   }
 
   provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
+    interpreter = ["/bin/sh", "-c"]
     command = <<-EOT
-      set -euo pipefail
+      set -eu
 
       echo "[ingress] Waiting for ingress-nginx controller to be Available..."
       gcloud container clusters get-credentials ${google_container_cluster.team16_cluster.name} \
@@ -134,8 +134,8 @@ resource "null_resource" "wait_ingress_nginx" {
       echo "[ingress] Waiting for admission webhook service endpoints..."
 
       # Now wait until the admission service actually has endpoints
-      for i in {1..60}; do
-        # Will print the first endpoint IP if it exists, or nothing otherwise
+      i=1
+      while [ "$i" -le 60 ]; do
         EP_IP=$(kubectl -n ingress-nginx get endpoints ingress-nginx-controller-admission \
           -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null || true)
 
@@ -146,6 +146,7 @@ resource "null_resource" "wait_ingress_nginx" {
 
         echo "[ingress] No endpoints yet, sleeping 5s..."
         sleep 5
+        i=$((i + 1))
       done
 
       echo "[ingress] Controller + admission webhook are ready."
@@ -171,7 +172,7 @@ resource "null_resource" "apply_kubernetes_manifests" {
   }
 
   provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
+    interpreter = ["/bin/sh", "-c"]
 
     command = <<EOT
 set -e
