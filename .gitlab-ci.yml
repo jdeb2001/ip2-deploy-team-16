@@ -207,7 +207,8 @@ deploy:k8s:
         --dry-run=client -o yaml | kubectl apply -f -
 
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
-    - kubectl apply -n "$NS_TICTACTOE"   -f k8s/tictactoe/ || true
+    # voorlopig in commentaar totdat we daadwerkelijk onze tictactoe infrastructuur hebben maar voor nnu is dit voldoende
+    # - kubectl apply -n "$NS_TICTACTOE"   -f k8s/tictactoe/ || true
 
     - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/idp-keycloak --timeout=300s || true
     - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app  --timeout=300s || true
