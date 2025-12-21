@@ -204,10 +204,14 @@ deploy:k8s:
         --from-literal=POSTGRES_USER="${POSTGRES_USER:-}" \
         --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-}" \
         --from-literal=POSTGRES_DB="${POSTGRES_DB:-}" \
+        --from-literal=RABBITMQ_DEFAULT_USER="${RABBITMQ_DEFAULT_USER:-}" \
+        --from-literal=RABBITMQ_DEFAULT_PASSWORD="${RABBITMQ_DEFAULT_PASSWORD:-}"
         --from-literal=SPRING_DATASOURCE_USERNAME="${SPRING_DATASOURCE_USERNAME:-}" \
         --from-literal=SPRING_DATASOURCE_PASSWORD="${SPRING_DATASOURCE_PASSWORD:-}" \
         --from-literal=MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-}" \
         --from-literal=MYSQL_PASSWORD="${MYSQL_PASSWORD:-}" \
+        --from-literal=MYSQL_USER="${MYSQL_USER:-}" \
+        --from-literal=MYSQL_DATABASE="${MYSQL_DATABASE:-}" \
         --dry-run=client -o yaml | kubectl apply -f -
 
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
