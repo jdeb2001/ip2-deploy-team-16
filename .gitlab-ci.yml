@@ -102,7 +102,7 @@ deploy:k8s:
     - gcloud config set project "$GCP_PROJECT_ID"
     - gcloud config set compute/region "$GKE_REGION"
     
-    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" --region "$GKE_REGION"--project "$GCP_PROJECT_ID"
+    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" --region "$GKE_REGION" --project "$GCP_PROJECT_ID"
 
     - kubectl get ns "$NS_GAMEPLATFORM" >/dev/null 2>&1 || kubectl create ns "$NS_GAMEPLATFORM"
     - kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"
