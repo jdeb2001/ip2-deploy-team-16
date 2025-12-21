@@ -66,4 +66,37 @@ terraform:plan:
 
 
 # TODO: terraform apply + k8s...
+terraform:apply:
+  image:
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
+  stage: terraform
+  needs:
+    - job: terraform:plan
+      artifacts: true
+  when: manual
+  allow_failure: false
+  script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+    - cd "$TF_ROOT"
+    - terraform init
+    - terraform apply -auto-approve tfplan
 
+terraform:destroy:
+  image:
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
+  stage: destroy
+  needs: ["terraform:apply"]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CONFIRM_DESTROY == "true"'
+      when: manual
+    - when: never
+  allow_failure: false
+  script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+    - cd "$TF_ROOT"
+    - terraform init
+    - terraform destroy -auto-approve
