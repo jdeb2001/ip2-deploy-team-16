@@ -21,7 +21,7 @@ resource "google_container_node_pool" "team16_nodes" {
 
   node_config {
     machine_type    = var.node_machine_type
-    disk_size_gb    = 80
+    disk_size_gb    = 45
     service_account = google_service_account.gke_nodes.email
 
     oauth_scopes = [
