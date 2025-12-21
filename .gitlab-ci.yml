@@ -44,6 +44,9 @@ terraform:init:
     entrypoint: [""]
   stage: terraform
   script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
     - terraform init
 
@@ -55,6 +58,7 @@ terraform:plan:
   needs: ["terraform:init"]
   script: 
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
     - terraform init
@@ -78,6 +82,7 @@ terraform:apply:
   allow_failure: false
   script:
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
     - terraform init
@@ -210,11 +215,10 @@ terraform:destroy:
   stage: destroy
   when: manual
   needs: []
-  rules:
-    - when: manual
   allow_failure: false
   script:
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
     - terraform init
