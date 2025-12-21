@@ -9,6 +9,7 @@ variables:
   TF_INPUT: "false"
 
   GCP_PROJECT_ID: "ip3-deploy-team-16"
+  GKE_ZONE: "europe-west1-b"
   GKE_REGION: "europe-west1"
   GKE_CLUSTER_NAME: "team16-gke"
 
@@ -32,6 +33,7 @@ workflow:
     - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
     - gcloud config set project "$GCP_PROJECT_ID"
     - gcloud config set compute/region "$GKE_REGION"
+    - gcloud config set compute/zone "$GKE_ZONE"
     - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME"
     - kubectl version --client=true
     - kubectl cluster-info
@@ -99,7 +101,8 @@ deploy:k8s:
     - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
     - gcloud config set project "$GCP_PROJECT_ID"
     - gcloud config set compute/region "$GKE_REGION"
-    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" --region "$GKE_REGION" --project "$GCP_PROJECT_ID"
+    
+    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" --region "$GKE_REGION"--project "$GCP_PROJECT_ID"
 
     - kubectl get ns "$NS_GAMEPLATFORM" >/dev/null 2>&1 || kubectl create ns "$NS_GAMEPLATFORM"
     - kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"
