@@ -41,6 +41,7 @@ workflow:
 # Terraform
 
 terraform:init:
+  resource_group: terraform
   image: 
     name: hashicorp/terraform:1.14
     entrypoint: [""]
@@ -58,6 +59,7 @@ terraform:plan:
     entrypoint: [""]
   stage: terraform
   needs: ["terraform:init"]
+  resource_group: terraform
   script: 
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
@@ -82,13 +84,14 @@ terraform:apply:
       artifacts: true
   when: manual
   allow_failure: false
+  resource_group: terraform
   script:
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
     - terraform init
-    - terraform apply -auto-approve tfplan
+    - terraform apply -auto-approve
 
 deploy:k8s:
   stage: deploy
@@ -217,6 +220,7 @@ terraform:destroy:
     entrypoint: [""]
   stage: destroy
   when: manual
+  resource_group: terraform
   needs: []
   allow_failure: false
   script:
