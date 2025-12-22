@@ -66,6 +66,22 @@ spec:
                 configMapKeyRef:
                   name: gameplatform-config      # <– hier was het fout
                   key: SPRING_MAIL_PASSWORD      # <– en deze key moet er zeker staan
+            - name: SPRING_RABBITMQ_HOST
+              value: rabbitmq
+            - name: SPRING_RABBITMQ_PORT
+              value: "5672"
+            - name: SPRING_RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: RABBITMQ_DEFAULT_USER
+            - name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: RABBITMQ_DEFAULT_PASSWORD
+            - name: SPRINT_RABBITMQ_VIRTUAL_HOST
+              value: "/"
 
 ---
 apiVersion: v1

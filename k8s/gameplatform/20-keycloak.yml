@@ -65,6 +65,10 @@ spec:
                 secretKeyRef:
                   name: gameplatform-secrets
                   key: KC_DB_PASSWORD
+            - name: KC_PROXY_HEADERS
+              value: "xforwarded"
+            - name: KC_HOSTNAME
+              value: "gameplatform.team16.dev"
           volumeMounts:
             - name: keycloak-realm
               mountPath: /opt/keycloak/data/import

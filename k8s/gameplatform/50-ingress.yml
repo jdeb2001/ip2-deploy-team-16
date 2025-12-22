@@ -10,7 +10,8 @@ spec:
       http:
         paths:
           # Keycloak static resources
-          - path: /resources
+          # ik zag het nut niet van 2 ingressen te voorzien als keycloak en dergelijke toch door 1 domein hier moeten allemaal, dus hetgeen dat in ingress-auth.yml zat wordt hier nu ook behandeld
+          - path: /auth
             pathType: Prefix
             backend:
               service:
