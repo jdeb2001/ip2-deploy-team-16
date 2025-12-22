@@ -134,14 +134,13 @@ deploy:k8s:
       fi
 
     # Upsert Cloudflare A record (no heredoc; avoids YAML/shell parsing issues)
+    # proxy altijd aan zodat HTTPS behandeld wordt door Cloudflare
     - |
       set -euo pipefail
 
       : "${CLOUDFLARE_RECORD_NAME:?Missing CLOUDFLARE_RECORD_NAME}"
       : "${CLOUDFLARE_ZONE_ID:?Missing CLOUDFLARE_ZONE_ID}"
       : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
-
-      PROXIED="${CLOUDFLARE_PROXY:-false}"
 
       echo "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $LB_IP (proxied=$PROXIED)"
 
@@ -156,7 +155,7 @@ deploy:k8s:
         'name':os.environ['CLOUDFLARE_RECORD_NAME'],
         'content':os.environ['LB_IP'],
         'ttl':1,
-        'proxied':os.environ.get('CLOUDFLARE_PROXY','false').lower()=='true'
+        'proxied': True
       }))")"
 
       if [ -n "$REC_ID" ]; then
