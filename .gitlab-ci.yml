@@ -142,7 +142,7 @@ deploy:k8s:
       : "${CLOUDFLARE_ZONE_ID:?Missing CLOUDFLARE_ZONE_ID}"
       : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
 
-      echo "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $LB_IP (proxied=$PROXIED)"
+      echo "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $LB_IP"
 
       REC_ID="$(curl -sS -X GET \
         "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records?type=A&name=$CLOUDFLARE_RECORD_NAME" \
