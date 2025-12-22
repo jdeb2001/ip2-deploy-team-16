@@ -191,14 +191,15 @@ deploy:k8s:
         --docker-email="devnull@example.com" \
         --dry-run=client -o yaml | kubectl apply -f -
     # hard-coded .env naam, kunnen we in principe nog veranderen if we want
-    - : "${GAMEPLATFORM_SECRET_NAME:=gameplatform-env}"
-    - echo "Fetching Secret Manager secret: $GAMEPLATFORM_SECRET_NAME"
-    - gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > /tmp/gameplatform.env
+    - |
+      set -euo pipefail
+      : "${GAMEPLATFORM_SECRET_NAME:=gameplatform-env}"
+      echo "Fetching Secret Manager secret: $GAMEPLATFORM_SECRET_NAME"
+      gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > /tmp/gameplatform.env
+      
+      echo "[secrets] Keys in env file:" && cut -d= -f1 /tmp/gameplatform.env | sed '/^\s*$/d' | sort
 
-    # sanity check voor keys in .env
-    - echo "[secrets] Keys in env file:" && cut -d= -f1 /tmp/gameplatform.env | sed '/^\s*$/d' | sort
-
-    - kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
+      kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
         --from-env-file=/tmp/gameplatform.env \
         --dry-run=client -o yaml | kubectl apply -f -
 
