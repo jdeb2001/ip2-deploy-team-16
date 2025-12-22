@@ -1,0 +1,229 @@
+stages:
+  - terraform
+  - deploy
+  - destroy
+
+variables:
+  TF_ROOT: "infra"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+  GCP_PROJECT_ID: "ip3-deploy-team-16"
+  GKE_ZONE: "europe-west1-b"
+  GKE_REGION: "europe-west1"
+  GKE_CLUSTER_NAME: "team16-gke"
+
+  NS_GAMEPLATFORM: "gameplatform"
+  NS_TICTACTOE: "tictactoe"
+
+workflow:
+  rules: 
+   # als je ervoor wilt zorgen dat bij elke push naar main een nieuwe deploy gerunt wordt, dan laat je dit staan
+    #- if: '$CI_COMMIT_BRANCH == "main"'
+    #- when: never
+  # voor testing gebruik ik een manuele pipeline voorlopig
+    - if: '$CI_PIPELINE_SOURCE == "web" && $RUN_DEPLOY == "true"'
+    - when: never
+
+.gcloud-kubectl:
+  image: google/cloud-sdk:latest
+  before_script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+    - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
+    - gcloud config set project "$GCP_PROJECT_ID"
+    - gcloud config set compute/region "$GKE_REGION"
+    - gcloud config set compute/zone "$GKE_ZONE"
+    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME"
+    - kubectl version --client=true
+    - kubectl cluster-info
+
+# Terraform
+
+terraform:init:
+  resource_group: terraform
+  image: 
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
+  stage: terraform
+  script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+    - cd "$TF_ROOT"
+    - terraform init
+
+terraform:plan:
+  image: 
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
+  stage: terraform
+  needs: ["terraform:init"]
+  resource_group: terraform
+  script: 
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+    - cd "$TF_ROOT"
+    - terraform init
+    - terraform plan -out=tfplan
+  artifacts:
+    paths:
+      - "$TF_ROOT/tfplan"
+    expire_in: 1 day
+
+
+# TODO: terraform apply + k8s...
+terraform:apply:
+  image:
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
+  stage: terraform
+  needs:
+    - job: terraform:plan
+      artifacts: true
+  when: manual
+  allow_failure: false
+  resource_group: terraform
+  script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+    - cd "$TF_ROOT"
+    - terraform init
+    - terraform apply -auto-approve
+
+deploy:k8s:
+  stage: deploy
+  image: google/cloud-sdk:latest
+  needs:
+    - job: terraform:apply
+  when: manual
+  script:
+    - set -euo pipefail
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
+    - gcloud config set project "$GCP_PROJECT_ID"
+    - gcloud config set compute/region "$GKE_REGION"
+    
+    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" --region "$GKE_REGION" --project "$GCP_PROJECT_ID"
+
+    - kubectl get ns "$NS_GAMEPLATFORM" >/dev/null 2>&1 || kubectl create ns "$NS_GAMEPLATFORM"
+    - kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"
+
+    - kubectl apply -f k8s/nginx/ingress-nginx.yaml
+    - kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
+
+    # Wait for external IP on ingress-nginx, then export it so later steps (python) can read it
+    - |
+      set -eu
+      echo "[dns] Waiting for ingress external IP..."
+      for i in $(seq 1 60); do
+        LB_IP="$(kubectl -n ingress-nginx get svc ingress-nginx-controller -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)"
+        if [ -n "$LB_IP" ]; then
+          echo "[dns] Got IP: $LB_IP"
+          export LB_IP
+          break
+        fi
+        echo "[dns] No IP yet, sleeping 5s..."
+        sleep 5
+      done
+      if [ -z "${LB_IP:-}" ]; then
+        echo "[dns] ERROR: ingress-nginx external IP never appeared."
+        exit 1
+      fi
+
+    # Upsert Cloudflare A record (no heredoc; avoids YAML/shell parsing issues)
+    # proxy altijd aan zodat HTTPS behandeld wordt door Cloudflare
+    - |
+      set -euo pipefail
+
+      : "${CLOUDFLARE_RECORD_NAME:?Missing CLOUDFLARE_RECORD_NAME}"
+      : "${CLOUDFLARE_ZONE_ID:?Missing CLOUDFLARE_ZONE_ID}"
+      : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+
+      echo "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $LB_IP"
+
+      REC_ID="$(curl -sS -X GET \
+        "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records?type=A&name=$CLOUDFLARE_RECORD_NAME" \
+        -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+        -H "Content-Type: application/json" \
+        | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',[]); print(r[0]['id'] if r else '')")"
+
+      BODY="$(python3 -c "import json,os; print(json.dumps({
+        'type':'A',
+        'name':os.environ['CLOUDFLARE_RECORD_NAME'],
+        'content':os.environ['LB_IP'],
+        'ttl':1,
+        'proxied': True
+      }))")"
+
+      if [ -n "$REC_ID" ]; then
+        curl -sS -X PUT "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records/$REC_ID" \
+          -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+          -H "Content-Type: application/json" \
+          --data "$BODY" \
+          | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('success'), d"
+        echo "[dns] Updated existing record."
+      else
+        curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records" \
+          -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+          -H "Content-Type: application/json" \
+          --data "$BODY" \
+          | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('success'), d"
+        echo "[dns] Created new record."
+      fi
+
+    - |
+      kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry gitlab-regcred-gameplatform \
+        --docker-server=registry.gitlab.com \
+        --docker-username="$TF_VAR_gitlab_deploy_username_gameplatform" \
+        --docker-password="$TF_VAR_gitlab_deploy_password_gameplatform" \
+        --docker-email="devnull@example.com" \
+        --dry-run=client -o yaml | kubectl apply -f -
+
+    - |
+      kubectl -n "$NS_TICTACTOE" create secret docker-registry gitlab-regcred-tictactoe \
+        --docker-server=registry.gitlab.com \
+        --docker-username="$TF_VAR_gitlab_deploy_username_tictactoe" \
+        --docker-password="$TF_VAR_gitlab_deploy_password_tictactoe" \
+        --docker-email="devnull@example.com" \
+        --dry-run=client -o yaml | kubectl apply -f -
+    # hard-coded .env naam, kunnen we in principe nog veranderen if we want
+    - |
+      set -euo pipefail
+      : "${GAMEPLATFORM_SECRET_NAME:=gameplatform-env}"
+      echo "Fetching Secret Manager secret: $GAMEPLATFORM_SECRET_NAME"
+      gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > /tmp/gameplatform.env
+      
+      echo "[secrets] Keys in env file:" && cut -d= -f1 /tmp/gameplatform.env | sed '/^\s*$/d' | sort
+
+      kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
+        --from-env-file=/tmp/gameplatform.env \
+        --dry-run=client -o yaml | kubectl apply -f -
+
+    - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
+    # voorlopig in commentaar totdat we daadwerkelijk onze tictactoe infrastructuur hebben maar voor nnu is dit voldoende
+    # - kubectl apply -n "$NS_TICTACTOE"   -f k8s/tictactoe/ || true
+
+    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/idp-keycloak --timeout=300s || true
+    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app  --timeout=300s || true
+    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/frontend-app --timeout=300s || true
+
+
+terraform:destroy:
+  image:
+    name: hashicorp/terraform:1.14
+    entrypoint: [""]
+  stage: destroy
+  when: manual
+  resource_group: terraform
+  needs: []
+  allow_failure: false
+  script:
+    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
+    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+    - cd "$TF_ROOT"
+    - terraform init
+    - terraform destroy -auto-approve
