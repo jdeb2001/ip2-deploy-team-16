@@ -100,6 +100,7 @@ deploy:k8s:
     - job: terraform:apply
   when: manual
   script:
+    - set -euo pipefail
     - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
     - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
     - gcloud config set project "$GCP_PROJECT_ID"
@@ -189,29 +190,16 @@ deploy:k8s:
         --docker-password="$TF_VAR_gitlab_deploy_password_tictactoe" \
         --docker-email="devnull@example.com" \
         --dry-run=client -o yaml | kubectl apply -f -
+    # hard-coded .env naam, kunnen we in principe nog veranderen if we want
+    - : "${GAMEPLATFORM_SECRET_NAME:=gameplatform-env}"
+    - echo "Fetching Secret Manager secret: $GAMEPLATFORM_SECRET_NAME"
+    - gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > /tmp/gameplatform.env
 
-    - |
-      : "${KEYCLOAK_ADMIN:?Missing KEYCLOAK_ADMIN}"
-      : "${KEYCLOAK_ADMIN_PASSWORD:?Missing KEYCLOAK_ADMIN_PASSWORD}"
-      : "${KC_DB_USERNAME:?Missing KC_DB_USERNAME}"
-      : "${KC_DB_PASSWORD:?Missing KC_DB_PASSWORD}"
+    # sanity check voor keys in .env
+    - echo "[secrets] Keys in env file:" && cut -d= -f1 /tmp/gameplatform.env | sed '/^\s*$/d' | sort
 
-      kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
-        --from-literal=KEYCLOAK_ADMIN="$KEYCLOAK_ADMIN" \
-        --from-literal=KEYCLOAK_ADMIN_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" \
-        --from-literal=KC_DB_USERNAME="$KC_DB_USERNAME" \
-        --from-literal=KC_DB_PASSWORD="$KC_DB_PASSWORD" \
-        --from-literal=POSTGRES_USER="${POSTGRES_USER:-}" \
-        --from-literal=POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-}" \
-        --from-literal=POSTGRES_DB="${POSTGRES_DB:-}" \
-        --from-literal=RABBITMQ_DEFAULT_USER="${RABBITMQ_DEFAULT_USER:-}" \
-        --from-literal=RABBITMQ_DEFAULT_PASSWORD="${RABBITMQ_DEFAULT_PASSWORD:-}" \
-        --from-literal=SPRING_DATASOURCE_USERNAME="${SPRING_DATASOURCE_USERNAME:-}" \
-        --from-literal=SPRING_DATASOURCE_PASSWORD="${SPRING_DATASOURCE_PASSWORD:-}" \
-        --from-literal=MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-}" \
-        --from-literal=MYSQL_PASSWORD="${MYSQL_PASSWORD:-}" \
-        --from-literal=MYSQL_USER="${MYSQL_USER:-}" \
-        --from-literal=MYSQL_DATABASE="${MYSQL_DATABASE:-}" \
+    - kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
+        --from-env-file=/tmp/gameplatform.env \
         --dry-run=client -o yaml | kubectl apply -f -
 
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
