@@ -59,7 +59,7 @@ terraform:init:
       if [ -f "$GCP_SA_KEY_JSON" ]; then
         cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
       else
-      printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
       fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
@@ -74,7 +74,12 @@ terraform:plan:
   needs: ["terraform:init"]
   resource_group: terraform
   script: 
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
@@ -99,7 +104,12 @@ terraform:apply:
   allow_failure: false
   resource_group: terraform
   script:
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
@@ -114,7 +124,12 @@ deploy:k8s:
   when: manual
   script:
     - set -euo pipefail
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
     - gcloud config set project "$GCP_PROJECT_ID"
     - gcloud config set compute/region "$GKE_REGION"
@@ -247,7 +262,12 @@ terraform:destroy:
   needs: []
   allow_failure: false
   script:
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
