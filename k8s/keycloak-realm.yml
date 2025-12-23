@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: gameplatform
+data:
+  realm-gameplatform.json: |
+    {
+      "realm": "GamePlatform",
+      "enabled": true
+    }
