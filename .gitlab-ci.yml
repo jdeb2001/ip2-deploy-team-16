@@ -61,8 +61,6 @@ terraform:init:
       else
       printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
       fi
-
-      python3 -c "import json; json.load(open('/tmp/gcp-key.json'))"
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
