@@ -6,4 +6,5 @@ infra/terraform.tfstate.backup
 infra/tfplan
 *.json
 *.key
+*.crt
 *.env

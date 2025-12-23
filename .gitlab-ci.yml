@@ -201,6 +201,19 @@ deploy:k8s:
       kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
         --from-env-file=/tmp/gameplatform.env \
         --dry-run=client -o yaml | kubectl apply -f -
+    # Origin certificaat
+    - |
+      : "${TLS_SECRET_NAME:=gameplatform-tls}"
+      : "${TLS_CRT_SECRET_NAME:=gameplatform-tls-crt}"
+      : "${TLS_KEY_SECRET_NAME:=gameplatform-tls-key}"
+
+      gcloud secrets versions access latest --secret="$TLS_CRT_SECRET_NAME" > /tmp/cf-origin.crt
+      gcloud secrets versions access latest --secret="$TLS_KEY_SECRET_NAME" > /tmp/cf-origin.key
+
+      kubectl -n "$NS_GAMEPLATFORM" create secret tls "$TLS_SECRET_NAME" \
+        --cert=/tmp/cf-origin.crt \
+        --key=/tmp/cf-origin.key \
+        --dry-run=client -o yaml | kubectl apply -f -
 
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
     # voorlopig in commentaar totdat we daadwerkelijk onze tictactoe infrastructuur hebben maar voor nnu is dit voldoende

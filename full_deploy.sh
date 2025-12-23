@@ -179,6 +179,24 @@ ensure_namespaces() {
   kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"   >/dev/null
 }
 
+ensure_tls_secret() {
+  local ns="$NS_GAMEPLATFORM"
+  local secret_name="${TLS_SECRET_NAME:-gameplatform-tls}"
+  local crt_secret="${TLS_CRT_SECRET_NAME:-gameplatform-tls-crt}"
+  local key_secret="${TLS_KEY_SECRET_NAME:-gameplatform-tls-key}"
+
+  info "[tls] Fetching TLS cert/key from Secret Manager"
+  gcloud secrets versions access latest --secret="$crt_secret" > /tmp/cf-origin.crt
+  gcloud secrets versions access latest --secret="$key_secret" > /tmp/cf-origin.key
+
+  info "[tls] Creating/updating Kubernetes TLS secret '$secret_name' in namespace '$ns'"
+  kubectl -n "$ns" create secret tls "$secret_name" \
+    --cert=/tmp/cf-origin.crt \
+    --key=/tmp/cf-origin.key \
+    --dry-run=client -o yaml | kubectl apply -f -
+}
+
+
 
 # ============================================================
 # Install ingress-nginx and wait for controller rollout
@@ -325,7 +343,7 @@ fetch_secretmanager_env_to_tmp() {
   gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > "$tmpfile"
 
   info "[secrets] Keys in env file:"
-  cut -d= -f1 "$tmpfile" | sed '/^\s*$/d' | sort
+  cut -d= -f1 "$tmpfile" | sed '/^\s*$/d' | sort >&2
 
   echo "$tmpfile"
 }
@@ -387,6 +405,9 @@ do_deploy() {
   # 5) Get kube credentials + ensure namespaces exist
   get_credentials
   ensure_namespaces
+
+  # TLS
+  ensure_tls_secret
 
   # 6) Install ingress-nginx and wait ready
   apply_ingress_nginx
