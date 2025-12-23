@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ----------------------------
+
 # Defaults (override via env)
-# ----------------------------
 
 # Terraform folder
 TF_ROOT="${TF_ROOT:-infra}"
@@ -45,9 +44,7 @@ LB_WAIT_RETRIES="${LB_WAIT_RETRIES:-60}"
 LB_WAIT_SLEEP="${LB_WAIT_SLEEP:-5}"
 
 
-# ----------------------------
 # Pretty logging helpers
-# ----------------------------
 info() { echo -e "\033[1;34m[INFO]\033[0m $*" >&2; }
 warn() { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
 err()  { echo -e "\033[1;31m[ERR ]\033[0m $*" >&2; exit 1; }
@@ -82,10 +79,7 @@ GitLab registry creds for imagePullSecret (optional, only if set):
 EOF
 }
 
-
-# ============================================================
 # Preflight checks
-# ============================================================
 preflight() {
   need_cmd terraform
   need_cmd gcloud
@@ -93,16 +87,13 @@ preflight() {
   need_cmd curl
   need_cmd python3
 
-  [[ -d "$TF_ROOT" ]] || err "Terraform dir not found: $TF_ROOT"
+  [[ -d "$TF_ROOT" ]] || err "Terraform directory not found: $TF_ROOT"
   require_file "$K8S_NGINX_INGRESS_YAML"
-  [[ -d "$K8S_GAMEPLATFORM_DIR" ]] || err "K8s dir not found: $K8S_GAMEPLATFORM_DIR"
+  [[ -d "$K8S_GAMEPLATFORM_DIR" ]] || err "K8s directory not found: $K8S_GAMEPLATFORM_DIR"
 }
 
 
-# ============================================================
 # Load local TF vars / CI vars (secrets/.env)
-# This typically contains TF_VAR_* values, Cloudflare token, etc.
-# ============================================================
 load_tf_env() {
   if [[ -f "$ENV_TF_FILE" ]]; then
     info "Loading TF/CI env vars from $ENV_TF_FILE"
@@ -117,11 +108,9 @@ load_tf_env() {
 }
 
 
-# ============================================================
 # gcloud auth/config
 # - uses your local user login
 # - sets project/region/zone like in CI
-# ============================================================
 gcloud_login_if_needed() {
   if ! gcloud auth list --filter=status:ACTIVE --format="value(account)" | grep -q .; then
     info "No active gcloud account found. Running: gcloud auth login"
@@ -137,10 +126,7 @@ configure_gcloud() {
   gcloud config set compute/zone "$GKE_ZONE" >/dev/null
 }
 
-
-# ============================================================
 # Terraform steps (init/plan/apply) similar to CI
-# ============================================================
 terraform_apply() {
   info "Terraform init/plan/apply in $TF_ROOT"
   pushd "$TF_ROOT" >/dev/null
@@ -158,10 +144,7 @@ terraform_destroy() {
   popd >/dev/null
 }
 
-
-# ============================================================
 # Get GKE credentials (like CI)
-# ============================================================
 get_credentials() {
   info "Fetching GKE credentials"
   gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" \
@@ -171,9 +154,7 @@ get_credentials() {
 }
 
 
-# ============================================================
 # Namespaces creation (same as CI)
-# ============================================================
 ensure_namespaces() {
   kubectl get ns "$NS_GAMEPLATFORM" >/dev/null 2>&1 || kubectl create ns "$NS_GAMEPLATFORM" >/dev/null
   kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"   >/dev/null
@@ -197,10 +178,7 @@ ensure_tls_secret() {
 }
 
 
-
-# ============================================================
 # Install ingress-nginx and wait for controller rollout
-# ============================================================
 apply_ingress_nginx() {
   info "Applying ingress-nginx manifests: $K8S_NGINX_INGRESS_YAML"
   kubectl apply -f "$K8S_NGINX_INGRESS_YAML"
@@ -209,10 +187,7 @@ apply_ingress_nginx() {
   kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout="$WAIT_INGRESS_TIMEOUT"
 }
 
-
-# ============================================================
-# Wait for external LoadBalancer IP (same as CI loop)
-# ============================================================
+# Wait for external LoadBalancer IP
 wait_for_lb_ip() {
   info "[dns] Waiting for ingress external IP..."
   local lb_ip=""
@@ -235,17 +210,13 @@ wait_for_lb_ip() {
 }
 
 
-# ============================================================
-# Optional: Upsert Cloudflare DNS A record
-# Only runs if CLOUDFLARE_* vars exist.
-# ============================================================
-maybe_upsert_cloudflare() {
+# Upsert Cloudflare DNS A record
+upsert_cloudflare() {
   local lb_ip="$1"
 
-  if [[ -z "${CLOUDFLARE_RECORD_NAME:-}" || -z "${CLOUDFLARE_ZONE_ID:-}" || -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-    warn "[dns] Cloudflare env vars not set; skipping DNS upsert."
-    return 0
-  fi
+  : "${CLOUDFLARE_RECORD_NAME:?Missing CLOUDFLARE_RECORD_NAME}"
+  : "${CLOUDFLARE_ZONE_ID:?Missing CLOUDFLARE_ZONE_ID}"
+  : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
 
   info "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $lb_ip"
 
@@ -284,12 +255,7 @@ maybe_upsert_cloudflare() {
   fi
 }
 
-
-# ============================================================
-# Optional: Create/update GitLab registry docker-registry secret
-# In CI you used TF_VAR_gitlab_deploy_username_gameplatform/password
-# We'll reuse those exact env var names if present.
-# ============================================================
+# Registry secrets (voor front- en backend images)
 create_gitlab_regcred_gameplatform() {
   if [[ -z "${TF_VAR_gitlab_deploy_username_gameplatform:-}" || -z "${TF_VAR_gitlab_deploy_password_gameplatform:-}" ]]; then
     warn "[registry] TF_VAR_gitlab_deploy_username_gameplatform/password not set; skipping imagePullSecret."
@@ -306,11 +272,9 @@ create_gitlab_regcred_gameplatform() {
 }
 
 
-# ============================================================
 # Secret Manager update (optional)
 # If UPDATE_SECRET=true, push ENV_APP_FILE as a new version to Secret Manager.
 # This allows a deployer to "promote" local changes into the shared source of truth.
-# ============================================================
 maybe_update_secretmanager_from_app_env() {
   if [[ "$UPDATE_SECRET" != "true" ]]; then
     info "[secrets] UPDATE_SECRET=false, skipping Secret Manager update."
@@ -322,7 +286,7 @@ maybe_update_secretmanager_from_app_env() {
   info "[secrets] Updating Secret Manager secret '$GAMEPLATFORM_SECRET_NAME' from '$ENV_APP_FILE'"
   info "[secrets] This creates a NEW secret version (requires secretmanager.versions.add permission)."
 
-  # Create secret if missing (convenience)
+ 
   if ! gcloud secrets describe "$GAMEPLATFORM_SECRET_NAME" >/dev/null 2>&1; then
     warn "[secrets] Secret '$GAMEPLATFORM_SECRET_NAME' does not exist; creating it."
     gcloud secrets create "$GAMEPLATFORM_SECRET_NAME" --replication-policy="automatic" >/dev/null
@@ -333,10 +297,8 @@ maybe_update_secretmanager_from_app_env() {
 }
 
 
-# ============================================================
 # Fetch the app env file from Secret Manager to /tmp (same as CI),
 # then create/update Kubernetes secret from that env file.
-# ============================================================
 fetch_secretmanager_env_to_tmp() {
   local tmpfile="/tmp/gameplatform.env"
   info "[secrets] Fetching Secret Manager secret: $GAMEPLATFORM_SECRET_NAME -> $tmpfile"
@@ -357,9 +319,7 @@ apply_k8s_secret_from_envfile() {
 }
 
 
-# ============================================================
 # Apply gameplatform manifests and wait for rollouts
-# ============================================================
 apply_gameplatform_manifests() {
   info "[k8s] Applying manifests: $K8S_GAMEPLATFORM_DIR"
   kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_GAMEPLATFORM_DIR"
@@ -381,9 +341,7 @@ show_status() {
 }
 
 
-# ============================================================
 # Main flows
-# ============================================================
 do_deploy() {
   # 1) Load TF vars / CI vars from secrets/.env (if present)
   load_tf_env
@@ -414,7 +372,7 @@ do_deploy() {
 
   # 7) Wait for LB IP and optionally update Cloudflare DNS
   if lb_ip="$(wait_for_lb_ip)"; then
-    maybe_upsert_cloudflare "$lb_ip"
+    upsert_cloudflare "$lb_ip"
   else
     warn "[dns] ingress external IP never appeared; skipping Cloudflare step."
   fi
@@ -452,15 +410,11 @@ do_destroy() {
 }
 
 
-# ============================================================
 # Entrypoint
-# Default = deploy (if no args)
-# Also supports flags without explicit "deploy"
-# ============================================================
 
 cmd="${1:-deploy}"  # <--- default action
 
-# Allow calling: ./deploy_local.sh --update-secret
+# --update-secret zal de .env secret op GCP updaten met de versie die je lokaal op je PC hebt draaien
 if [[ "$cmd" == "--update-secret" ]]; then
   cmd="deploy"
   UPDATE_SECRET="true"
