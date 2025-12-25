@@ -3,8 +3,14 @@ kind: Ingress
 metadata:
   name: gameplatform-main
   namespace: gameplatform
+  annotations:
+    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts:
+      - gameplatform.team16.dev
+      secretName: gameplatform-tls
   rules:
     - host: gameplatform.team16.dev
       http:

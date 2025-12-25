@@ -28,7 +28,15 @@ workflow:
 .gcloud-kubectl:
   image: google/cloud-sdk:latest
   before_script:
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+      printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
+
+      python3 -c "import json; json.load(open('/tmp/gcp-key.json'))"
+
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
     - gcloud config set project "$GCP_PROJECT_ID"
@@ -47,7 +55,12 @@ terraform:init:
     entrypoint: [""]
   stage: terraform
   script:
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
@@ -61,7 +74,12 @@ terraform:plan:
   needs: ["terraform:init"]
   resource_group: terraform
   script: 
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
@@ -86,7 +104,12 @@ terraform:apply:
   allow_failure: false
   resource_group: terraform
   script:
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
@@ -101,7 +124,12 @@ deploy:k8s:
   when: manual
   script:
     - set -euo pipefail
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
     - gcloud config set project "$GCP_PROJECT_ID"
     - gcloud config set compute/region "$GKE_REGION"
@@ -201,6 +229,19 @@ deploy:k8s:
       kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
         --from-env-file=/tmp/gameplatform.env \
         --dry-run=client -o yaml | kubectl apply -f -
+    # Origin certificaat
+    - |
+      : "${TLS_SECRET_NAME:=gameplatform-tls}"
+      : "${TLS_CRT_SECRET_NAME:=gameplatform-tls-crt}"
+      : "${TLS_KEY_SECRET_NAME:=gameplatform-tls-key}"
+
+      gcloud secrets versions access latest --secret="$TLS_CRT_SECRET_NAME" > /tmp/cf-origin.crt
+      gcloud secrets versions access latest --secret="$TLS_KEY_SECRET_NAME" > /tmp/cf-origin.key
+
+      kubectl -n "$NS_GAMEPLATFORM" create secret tls "$TLS_SECRET_NAME" \
+        --cert=/tmp/cf-origin.crt \
+        --key=/tmp/cf-origin.key \
+        --dry-run=client -o yaml | kubectl apply -f -
 
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
     # voorlopig in commentaar totdat we daadwerkelijk onze tictactoe infrastructuur hebben maar voor nnu is dit voldoende
@@ -221,7 +262,12 @@ terraform:destroy:
   needs: []
   allow_failure: false
   script:
-    - echo "$GCP_SA_KEY_JSON" | tr -d "\r" > /tmp/gcp-key.json
+    - |
+      if [ -f "$GCP_SA_KEY_JSON" ]; then
+        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+      else
+        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+      fi
     - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
     - export TF_VAR_credentials_file="/tmp/gcp-key.json"
     - cd "$TF_ROOT"
