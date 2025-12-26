@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tictactoe-frontend
+  namespace: gameplatform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tictactoe-frontend
+  template:
+    metadata:
+      labels:
+        app: tictactoe-frontend
+    spec:
+      imagePullSecrets:
+        - name: gitlab-regcred-tictactoe
+      containers:
+        - name: tictactoe-frontend
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/tictactoe/frontend:latest
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tictactoe-frontend
+  namespace: gameplatform
+spec:
+  selector:
+    app: tictactoe-frontend
+  ports:
+    - port: 3001
+      targetPort: 80
+  type: ClusterIP

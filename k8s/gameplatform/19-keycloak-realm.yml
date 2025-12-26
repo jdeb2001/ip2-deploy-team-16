@@ -7,5 +7,40 @@ data:
   realm-gameplatform.json: |
     {
       "realm": "GamePlatform",
-      "enabled": true
+      "enabled": true,
+      "clients": [
+        {
+          "clientId": "react-client",
+          "name": "react-client",
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": false,
+          "redirectUris": [
+            "https://gameplatform.team16.dev/*"
+          ],
+          "webOrigins": [
+            "https://gameplatform.team16.dev"
+          ]
+        },
+        {
+          "clientId": "backend",
+          "secret": "backend-secret",
+          "serviceAccountsEnabled": true,
+          "directAccessGrantsEnabled": true,
+          "standardFlowEnabled": false
+        }
+      ],
+      "users": [
+        {
+          "username": "testuser",
+          "enabled": true,
+          "credentials": [
+            {
+              "type": "password",
+              "value": "test123",
+              "temporary": false
+            }
+          ]
+        }
+      ]
     }

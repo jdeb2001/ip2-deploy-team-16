@@ -9,14 +9,13 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-      - gameplatform.team16.dev
+        - gameplatform.team16.dev
       secretName: gameplatform-tls
   rules:
     - host: gameplatform.team16.dev
       http:
         paths:
-          # Keycloak static resources
-          # ik zag het nut niet van 2 ingressen te voorzien als keycloak en dergelijke toch door 1 domein hier moeten allemaal, dus hetgeen dat in ingress-auth.yml zat wordt hier nu ook behandeld
+          # Keycloak (blijft /auth, geen rewrite)
           - path: /auth
             pathType: Prefix
             backend:
@@ -25,7 +24,7 @@ spec:
                 port:
                   number: 8080
 
-          # Backend API
+          # Backend API (blijft /api, geen rewrite)
           - path: /api
             pathType: Prefix
             backend:
@@ -34,7 +33,16 @@ spec:
                 port:
                   number: 8080
 
-          # Frontend (catch-all)
+          # Actuator (blijft /actuator, geen rewrite)
+          - path: /actuator
+            pathType: Prefix
+            backend:
+              service:
+                name: backend-app
+                port:
+                  number: 8080
+
+          # Frontend
           - path: /
             pathType: Prefix
             backend:
