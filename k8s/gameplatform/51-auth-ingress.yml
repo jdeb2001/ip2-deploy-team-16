@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gameplatform-auth
+  namespace: gameplatform
+  annotations:
+    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - gameplatform.team16.dev
+      secretName: gameplatform-tls
+  rules:
+    - host: gameplatform.team16.dev
+      http:
+        paths:
+          - path: /auth
+            pathType: Prefix
+            backend:
+              service:
+                name: idp-keycloak
+                port:
+                  number: 8080
+

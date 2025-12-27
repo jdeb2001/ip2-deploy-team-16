@@ -16,10 +16,22 @@ spec:
       imagePullSecrets:
         - name: gitlab-regcred-gameplatform
       containers:
-        - name: backend
-          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/gameplatform/backend:latest # <-- change me
+        # 1) Sidecar proxy: localhost:8180 -> idp-keycloak:8080
+        - name: keycloak-proxy
+          image: alpine/socat:1.7.4.4-r0
+          args:
+            - "TCP-LISTEN:8180,fork,reuseaddr"
+            - "TCP:idp-keycloak:8080"
           ports:
-            - containerPort: 8080
+            - containerPort: 8180
+
+        # 2) Backend app
+        - name: backend
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/gameplatform/backend:latest
+          imagePullPolicy: Always
+          ports:
+            # jouw app luistert effectief op 8081 (netstat)
+            - containerPort: 8081
           env:
             - name: SPRING_DATASOURCE_URL
               valueFrom:
@@ -42,30 +54,29 @@ spec:
                   name: gameplatform-config
                   key: SPRING_JPA_HIBERNATE_DDL_AUTO
 
-            # Mail vars – LET OP: name = gameplatform-config, key = SPRING_MAIL_...
+            # Mail
             - name: SPRING_MAIL_HOST
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_HOST
-
             - name: SPRING_MAIL_PORT
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_PORT
-
             - name: SPRING_MAIL_USERNAME
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_USERNAME
-
             - name: SPRING_MAIL_PASSWORD
               valueFrom:
                 configMapKeyRef:
-                  name: gameplatform-config      # <– hier was het fout
-                  key: SPRING_MAIL_PASSWORD      # <– en deze key moet er zeker staan
+                  name: gameplatform-config
+                  key: SPRING_MAIL_PASSWORD
+
+            # RabbitMQ
             - name: SPRING_RABBITMQ_HOST
               value: rabbitmq
             - name: SPRING_RABBITMQ_PORT
@@ -83,6 +94,14 @@ spec:
             - name: SPRINT_RABBITMQ_VIRTUAL_HOST
               value: "/"
 
+            # OIDC/JWT
+            # issuer = wat in je token "iss" staat (meestal de publieke URL)
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              value: "https://gameplatform.team16.dev/auth/realms/GamePlatform"
+            # jwk = haal keys via localhost proxy (stabiel binnen cluster)
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI
+              value: "http://localhost:8180/auth/realms/GamePlatform/protocol/openid-connect/certs"
+
 ---
 apiVersion: v1
 kind: Service
@@ -94,5 +113,7 @@ spec:
   selector:
     app: backend-app
   ports:
-    - port: 8080
-      targetPort: 8080
+    - name: http
+      port: 8080
+      targetPort: 8081
+      protocol: TCP
