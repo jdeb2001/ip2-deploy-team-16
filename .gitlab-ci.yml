@@ -217,6 +217,13 @@ deploy:k8s:
         --docker-password="$TF_VAR_gitlab_deploy_password_tictactoe" \
         --docker-email="devnull@example.com" \
         --dry-run=client -o yaml | kubectl apply -f -
+    - |
+      kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry gitlab-regcred-checkers \
+        --docker-server=registry.gitlab.com \
+        --docker-username="$TF_VAR_gitlab_deploy_username_checkers" \
+        --docker-password="$TF_VAR_gitlab_deploy_password_checkers" \
+        --docker-email="devnull@example.com" \
+        --dry-run=client -o yaml | kubectl apply -f -
     # hard-coded .env naam, kunnen we in principe nog veranderen if we want
     - |
       set -euo pipefail
@@ -244,6 +251,7 @@ deploy:k8s:
         --dry-run=client -o yaml | kubectl apply -f -
 
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
+    - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/checkers/
     # voorlopig in commentaar totdat we daadwerkelijk onze tictactoe infrastructuur hebben maar voor nnu is dit voldoende
     # - kubectl apply -n "$NS_TICTACTOE"   -f k8s/tictactoe/ || true
 

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkers-ai-player
+  namespace: gameplatform
+spec:
+  selector:
+    app: checkers-ai-player
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

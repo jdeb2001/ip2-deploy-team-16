@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkers-frontend
+  namespace: gameplatform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checkers-frontend
+  template:
+    metadata:
+      labels:
+        app: checkers-frontend
+    spec:
+      imagePullSecrets:
+        - name: gitlab-regcred-checkers
+      containers:
+        - name: frontend
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/checkers/frontend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80

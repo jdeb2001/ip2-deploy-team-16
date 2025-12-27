@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkers-backend
+  namespace: gameplatform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checkers-backend
+  template:
+    metadata:
+      labels:
+        app: checkers-backend
+    spec:
+      imagePullSecrets:
+        - name: gitlab-regcred-checkers
+      containers:
+        - name: backend
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/checkers/backend:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8084
+          envFrom:
+            - configMapRef:
+                name: checkers-config
+            - secretRef:
+                name: checkers-secrets

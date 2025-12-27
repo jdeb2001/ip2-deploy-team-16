@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkers-ai-player
+  namespace: gameplatform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checkers-ai-player
+  template:
+    metadata:
+      labels:
+        app: checkers-ai-player
+    spec:
+      containers:
+        - name: ai-player
+          image: matthiastruyzelaerekdg/integratieproject:ai-player
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
