@@ -20,6 +20,7 @@ NS_TICTACTOE="${NS_TICTACTOE:-tictactoe}"
 # Ingress nginx yaml + app manifests
 K8S_NGINX_INGRESS_YAML="${K8S_NGINX_INGRESS_YAML:-k8s/nginx/ingress-nginx.yaml}"
 K8S_GAMEPLATFORM_DIR="${K8S_GAMEPLATFORM_DIR:-k8s/gameplatform}"
+K8S_CHECKERS_DIR="${K8S_CHECKERS_DIR:-k8s/checkers}"
 
 # Secret Manager secret that contains a full .env file (same as CI)
 GAMEPLATFORM_SECRET_NAME="${GAMEPLATFORM_SECRET_NAME:-gameplatform-env}"
@@ -29,6 +30,7 @@ K8S_GAMEPLATFORM_SECRET="${K8S_GAMEPLATFORM_SECRET:-gameplatform-secrets}"
 
 # ImagePullSecret for GitLab registry (same concept as CI)
 K8S_REGCRED_GAMEPLATFORM="${K8S_REGCRED_GAMEPLATFORM:-gitlab-regcred-gameplatform}"
+K8S_REGCRED_CHECKERS="${K8S_REGCRED_CHECKERS:-gitlab-regcred-checkers}"
 
 # Local env files
 ENV_TF_FILE="${ENV_TF_FILE:-secrets/.env}"
@@ -256,19 +258,32 @@ upsert_cloudflare() {
 }
 
 # Registry secrets (voor front- en backend images)
-create_gitlab_regcred_gameplatform() {
-  if [[ -z "${TF_VAR_gitlab_deploy_username_gameplatform:-}" || -z "${TF_VAR_gitlab_deploy_password_gameplatform:-}" ]]; then
-    warn "[registry] TF_VAR_gitlab_deploy_username_gameplatform/password not set; skipping imagePullSecret."
-    return 0
+create_gitlab_regcreds() {
+  # Gameplatform regcred
+  if [[ -n "${TF_VAR_gitlab_deploy_username_gameplatform:-}" && -n "${TF_VAR_gitlab_deploy_password_gameplatform:-}" ]]; then
+    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_GAMEPLATFORM in $NS_GAMEPLATFORM"
+    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_GAMEPLATFORM" \
+      --docker-server=registry.gitlab.com \
+      --docker-username="$TF_VAR_gitlab_deploy_username_gameplatform" \
+      --docker-password="$TF_VAR_gitlab_deploy_password_gameplatform" \
+      --docker-email="devnull@example.com" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  else
+    warn "[registry] gameplatform deploy creds not set; skipping $K8S_REGCRED_GAMEPLATFORM."
   fi
 
-  info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_GAMEPLATFORM in $NS_GAMEPLATFORM"
-  kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_GAMEPLATFORM" \
-    --docker-server=registry.gitlab.com \
-    --docker-username="$TF_VAR_gitlab_deploy_username_gameplatform" \
-    --docker-password="$TF_VAR_gitlab_deploy_password_gameplatform" \
-    --docker-email="devnull@example.com" \
-    --dry-run=client -o yaml | kubectl apply -f -
+  # Checkers regcred
+  if [[ -n "${TF_VAR_gitlab_deploy_username_checkers:-}" && -n "${TF_VAR_gitlab_deploy_password_checkers:-}" ]]; then
+    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_CHECKERS in $NS_GAMEPLATFORM"
+    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_CHECKERS" \
+      --docker-server=registry.gitlab.com \
+      --docker-username="$TF_VAR_gitlab_deploy_username_checkers" \
+      --docker-password="$TF_VAR_gitlab_deploy_password_checkers" \
+      --docker-email="devnull@example.com" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  else
+    warn "[registry] checkers deploy creds not set; skipping $K8S_REGCRED_CHECKERS."
+  fi
 }
 
 
@@ -323,6 +338,7 @@ apply_k8s_secret_from_envfile() {
 apply_gameplatform_manifests() {
   info "[k8s] Applying manifests: $K8S_GAMEPLATFORM_DIR"
   kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_GAMEPLATFORM_DIR"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHECKERS_DIR"
 }
 
 wait_rollouts() {
@@ -378,7 +394,7 @@ do_deploy() {
   fi
 
   # 8) Create GitLab registry imagePullSecret (if TF_VAR creds present)
-  create_gitlab_regcred_gameplatform
+  create_gitlab_regcreds
 
   # 9) Fetch app env from Secret Manager -> apply as K8s Secret
   envfile="$(fetch_secretmanager_env_to_tmp)"

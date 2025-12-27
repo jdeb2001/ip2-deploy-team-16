@@ -50,3 +50,21 @@ spec:
                 name: frontend-app
                 port:
                   number: 3000
+          # Checkers Backend API
+          - path: /checkers/api
+            pathType: Prefix
+            backend:
+              service:
+                name: checkers-backend
+                port:
+                  number: 8084
+
+          # Checkers Frontend
+          - path: /checkers
+            pathType: Prefix
+            backend:
+              service:
+                name: checkers-frontend
+                port:
+                  number: 80
+
