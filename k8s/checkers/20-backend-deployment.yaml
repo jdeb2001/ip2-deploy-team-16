@@ -24,5 +24,14 @@ spec:
           envFrom:
             - configMapRef:
                 name: checkers-config
-            - secretRef:
-                name: checkers-secrets
+          env:
+            - name: SPRING_RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: RABBITMQ_DEFAULT_USER
+            - name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: RABBITMQ_DEFAULT_PASSWORD

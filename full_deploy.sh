@@ -356,6 +356,20 @@ show_status() {
   kubectl -n "$NS_GAMEPLATFORM" get pods -o wide || true
 }
 
+apply_db_init_job() {
+  #HARDCODED VOORLOPIG, FIX DIT LATER
+  local job_yaml="k8s/db-init-job.yaml"
+  info "[db-init] Recreating db init job"
+  kubectl -n "$NS_GAMEPLATFORM" delete job db-init-gameplatform --ignore-not-found=true
+  kubectl -n "$NS_GAMEPLATFORM" apply -f "$job_yaml"
+
+  if ! kubectl -n "$NS_GAMEPLATFORM" wait --for=condition=complete job/db-init-gameplatform --timeout="$WAIT_DEPLOY_TIMEOUT"; then
+    kubectl -n "$NS_GAMEPLATFORM" logs job/db-init-gameplatform --all-containers=true || true
+    err "[db-init] Job failed"
+  fi
+}
+
+
 
 # Main flows
 do_deploy() {
@@ -402,6 +416,18 @@ do_deploy() {
 
   # 10) Apply K8s manifests and wait
   apply_gameplatform_manifests
+
+  # wait for postgres first
+  kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/app-postgres --timeout="$WAIT_DEPLOY_TIMEOUT"
+
+  # run DB init job (schema + grants)
+  apply_db_init_job
+
+  # IMPORTANT: restart backend so Hibernate runs after schema exists
+  kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/backend-app
+  kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app --timeout="$WAIT_DEPLOY_TIMEOUT"
+
+  # now rollout the rest
   wait_rollouts
 
   # 11) Show status

@@ -50,9 +50,11 @@ spec:
                   key: SPRING_DATASOURCE_PASSWORD
             - name: SPRING_JPA_HIBERNATE_DDL_AUTO
               valueFrom:
-                configMapKeyRef:
-                  name: gameplatform-config
+                secretKeyRef:
+                  name: gameplatform-secrets
                   key: SPRING_JPA_HIBERNATE_DDL_AUTO
+            - name: SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA
+              value: gameplatform
 
             # Mail
             - name: SPRING_MAIL_HOST
@@ -91,7 +93,7 @@ spec:
                 secretKeyRef:
                   name: gameplatform-secrets
                   key: RABBITMQ_DEFAULT_PASSWORD
-            - name: SPRINT_RABBITMQ_VIRTUAL_HOST
+            - name: SPRING_RABBITMQ_VIRTUAL_HOST
               value: "/"
 
             # OIDC/JWT

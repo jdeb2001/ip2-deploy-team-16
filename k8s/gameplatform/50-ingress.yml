@@ -15,15 +15,6 @@ spec:
     - host: gameplatform.team16.dev
       http:
         paths:
-          # Keycloak (blijft /auth, geen rewrite)
-          - path: /auth
-            pathType: Prefix
-            backend:
-              service:
-                name: idp-keycloak
-                port:
-                  number: 8080
-
           # Backend API (blijft /api, geen rewrite)
           - path: /api
             pathType: Prefix

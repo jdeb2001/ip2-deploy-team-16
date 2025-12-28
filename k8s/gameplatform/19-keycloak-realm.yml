@@ -12,6 +12,7 @@ data:
         {
           "clientId": "react-client",
           "name": "react-client",
+          "protocol": "openid-connect",
           "publicClient": true,
           "standardFlowEnabled": true,
           "directAccessGrantsEnabled": false,
@@ -20,10 +21,14 @@ data:
           ],
           "webOrigins": [
             "https://gameplatform.team16.dev"
-          ]
+          ],
+          "attributes": {
+            "pkce.code.challenge.method": "S256"
+          }
         },
         {
           "clientId": "backend",
+          "protocol": "openid-connect",
           "secret": "backend-secret",
           "serviceAccountsEnabled": true,
           "directAccessGrantsEnabled": true,

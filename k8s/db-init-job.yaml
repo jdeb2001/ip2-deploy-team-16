@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-init-gameplatform
+  namespace: gameplatform
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: psql
+          image: postgres:17
+          env:
+            - name: PGHOST
+              value: app-postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: POSTGRES_DB
+            - name: PGUSER
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: POSTGRES_USER
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: POSTGRES_PASSWORD
+          command: ["bash","-lc"]
+          args:
+            - |
+              set -euo pipefail
+              psql -v ON_ERROR_STOP=1 <<'SQL'
+              CREATE SCHEMA IF NOT EXISTS gameplatform AUTHORIZATION "user";
+              GRANT USAGE, CREATE ON SCHEMA gameplatform TO "user";
+              ALTER ROLE "user" IN DATABASE gameplatform SET search_path TO gameplatform, public;
+              SQL
