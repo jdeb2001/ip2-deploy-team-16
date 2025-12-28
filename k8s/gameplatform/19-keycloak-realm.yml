@@ -8,33 +8,48 @@ data:
     {
       "realm": "GamePlatform",
       "enabled": true,
+
       "clients": [
         {
           "clientId": "react-client",
           "name": "react-client",
           "protocol": "openid-connect",
+
           "publicClient": true,
+
           "standardFlowEnabled": true,
+          "implicitFlowEnabled": false,
           "directAccessGrantsEnabled": false,
+          "serviceAccountsEnabled": false,
+
           "redirectUris": [
             "https://gameplatform.team16.dev/*"
           ],
           "webOrigins": [
             "https://gameplatform.team16.dev"
           ],
+
           "attributes": {
             "pkce.code.challenge.method": "S256"
           }
         },
+
         {
           "clientId": "backend",
+          "name": "backend",
           "protocol": "openid-connect",
+
+          "publicClient": false,
           "secret": "backend-secret",
+
           "serviceAccountsEnabled": true,
-          "directAccessGrantsEnabled": true,
-          "standardFlowEnabled": false
+
+          "standardFlowEnabled": false,
+          "implicitFlowEnabled": false,
+          "directAccessGrantsEnabled": true
         }
       ],
+
       "users": [
         {
           "username": "testuser",
