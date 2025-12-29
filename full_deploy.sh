@@ -31,6 +31,7 @@ K8S_GAMEPLATFORM_SECRET="${K8S_GAMEPLATFORM_SECRET:-gameplatform-secrets}"
 # ImagePullSecret for GitLab registry (same concept as CI)
 K8S_REGCRED_GAMEPLATFORM="${K8S_REGCRED_GAMEPLATFORM:-gitlab-regcred-gameplatform}"
 K8S_REGCRED_CHECKERS="${K8S_REGCRED_CHECKERS:-gitlab-regcred-checkers}"
+K8S_REGCRED_TICTACTOE="${K8S_REGCRED_TICTACTOE:-gitlab-regcred-tictactoe}"
 
 # Local env files
 ENV_TF_FILE="${ENV_TF_FILE:-secrets/.env}"
@@ -270,6 +271,19 @@ create_gitlab_regcreds() {
       --dry-run=client -o yaml | kubectl apply -f -
   else
     warn "[registry] gameplatform deploy creds not set; skipping $K8S_REGCRED_GAMEPLATFORM."
+  fi
+
+  # Tictactoe regcred
+  if [[ -n "${TF_VAR_gitlab_deploy_username_tictactoe:-}" && -n "${TF_VAR_gitlab_deploy_password_tictactoe:-}" ]]; then
+    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_TICTACTOE in $NS_GAMEPLATFORM"
+    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_TICTACTOE" \
+      --docker-server=registry.gitlab.com \
+      --docker-username="$TF_VAR_gitlab_deploy_username_tictactoe" \
+      --docker-password="$TF_VAR_gitlab_deploy_password_tictactoe" \
+      --docker-email="devnull@example.com" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  else
+    warn "[registry] tictactoe deploy creds not set; skipping $K8S_REGCRED_TICTACTOE."
   fi
 
   # Checkers regcred
