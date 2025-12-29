@@ -90,8 +90,6 @@ terraform:plan:
       - "$TF_ROOT/tfplan"
     expire_in: 1 day
 
-
-# TODO: terraform apply + k8s...
 terraform:apply:
   image:
     name: hashicorp/terraform:1.14
@@ -142,7 +140,7 @@ deploy:k8s:
     - kubectl apply -f k8s/nginx/ingress-nginx.yaml
     - kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
 
-    # Wait for external IP on ingress-nginx, then export it so later steps (python) can read it
+    # Wait for external IP on ingress-nginx
     - |
       set -eu
       echo "[dns] Waiting for ingress external IP..."
@@ -161,8 +159,7 @@ deploy:k8s:
         exit 1
       fi
 
-    # Upsert Cloudflare A record (no heredoc; avoids YAML/shell parsing issues)
-    # proxy altijd aan zodat HTTPS behandeld wordt door Cloudflare
+    # Upsert Cloudflare A record 
     - |
       set -euo pipefail
 
@@ -258,6 +255,28 @@ deploy:k8s:
     - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/idp-keycloak --timeout=300s || true
     - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app  --timeout=300s || true
     - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/frontend-app --timeout=300s || true
+
+# Dit doet een rolling update voor HEEL de stack, is dit de beste manier om hierover te gaan of moeten we enkel maar een paar stukken tegelijkertijd aanpakken?
+deploy:reroll-stack:
+  stage: deploy
+  extends: .gcloud-kubectl
+  needs:
+    - job: terraform:apply
+  when: manual
+  script:
+    - set -euo pipefail
+
+    # Apply manifests first (creates/updates resources)
+    - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
+    - |
+      kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/checkers/
+      echo "[roll] Restarting all deployments in $NS_GAMEPLATFORM"
+      kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment --all
+
+      echo "[roll] Waiting for all deployments in $NS_GAMEPLATFORM"
+      for d in $(kubectl -n "$NS_GAMEPLATFORM" get deploy -o name); do
+        kubectl -n "$NS_GAMEPLATFORM" rollout status "$d" --timeout=600s
+      done
 
 
 terraform:destroy:
