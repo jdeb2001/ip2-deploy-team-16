@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-
-# Defaults (override via env)
-
 # Terraform folder
 TF_ROOT="${TF_ROOT:-infra}"
 
@@ -37,7 +34,6 @@ K8S_REGCRED_TICTACTOE="${K8S_REGCRED_TICTACTOE:-gitlab-regcred-tictactoe}"
 ENV_TF_FILE="${ENV_TF_FILE:-secrets/.env}"
 ENV_APP_FILE="${ENV_APP_FILE:-secrets/gameplatform.env}"
 
-# If true, we push ENV_APP_FILE to Secret Manager (creates a NEW version)
 UPDATE_SECRET="${UPDATE_SECRET:-false}"
 
 # Timeouts / polling
@@ -46,8 +42,6 @@ WAIT_DEPLOY_TIMEOUT="${WAIT_DEPLOY_TIMEOUT:-300s}"
 LB_WAIT_RETRIES="${LB_WAIT_RETRIES:-60}"
 LB_WAIT_SLEEP="${LB_WAIT_SLEEP:-5}"
 
-
-# Pretty logging helpers
 info() { echo -e "\033[1;34m[INFO]\033[0m $*" >&2; }
 warn() { echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
 err()  { echo -e "\033[1;31m[ERR ]\033[0m $*" >&2; exit 1; }
@@ -82,7 +76,6 @@ GitLab registry creds for imagePullSecret (optional, only if set):
 EOF
 }
 
-# Preflight checks
 preflight() {
   need_cmd terraform
   need_cmd gcloud
@@ -95,12 +88,9 @@ preflight() {
   [[ -d "$K8S_GAMEPLATFORM_DIR" ]] || err "K8s directory not found: $K8S_GAMEPLATFORM_DIR"
 }
 
-
-# Load local TF vars / CI vars (secrets/.env)
 load_tf_env() {
   if [[ -f "$ENV_TF_FILE" ]]; then
     info "Loading TF/CI env vars from $ENV_TF_FILE"
-    # set -a exports all variables defined by 'source' automatically
     set -a
     # shellcheck disable=SC1090
     source "$ENV_TF_FILE"
@@ -110,10 +100,17 @@ load_tf_env() {
   fi
 }
 
+load_app_env() {
+  if [[ -f "$ENV_APP_FILE" ]]; then
+    info "Loading Gameplatform env vars from $ENV_APP_FILE"
+    set -a
+    source "$ENV_APP_FILE"
+    set +a
+  else
+    warn "$ENV_APP_FILE not found"
+  fi
+}
 
-# gcloud auth/config
-# - uses your local user login
-# - sets project/region/zone like in CI
 gcloud_login_if_needed() {
   if ! gcloud auth list --filter=status:ACTIVE --format="value(account)" | grep -q .; then
     info "No active gcloud account found. Running: gcloud auth login"
@@ -129,7 +126,6 @@ configure_gcloud() {
   gcloud config set compute/zone "$GKE_ZONE" >/dev/null
 }
 
-# Terraform steps (init/plan/apply) similar to CI
 terraform_apply() {
   info "Terraform init/plan/apply in $TF_ROOT"
   pushd "$TF_ROOT" >/dev/null
@@ -147,7 +143,6 @@ terraform_destroy() {
   popd >/dev/null
 }
 
-# Get GKE credentials (like CI)
 get_credentials() {
   info "Fetching GKE credentials"
   gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" \
@@ -156,8 +151,6 @@ get_credentials() {
   kubectl cluster-info >/dev/null
 }
 
-
-# Namespaces creation (same as CI)
 ensure_namespaces() {
   kubectl get ns "$NS_GAMEPLATFORM" >/dev/null 2>&1 || kubectl create ns "$NS_GAMEPLATFORM" >/dev/null
   kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"   >/dev/null
@@ -180,8 +173,6 @@ ensure_tls_secret() {
     --dry-run=client -o yaml | kubectl apply -f -
 }
 
-
-# Install ingress-nginx and wait for controller rollout
 apply_ingress_nginx() {
   info "Applying ingress-nginx manifests: $K8S_NGINX_INGRESS_YAML"
   kubectl apply -f "$K8S_NGINX_INGRESS_YAML"
@@ -190,7 +181,6 @@ apply_ingress_nginx() {
   kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout="$WAIT_INGRESS_TIMEOUT"
 }
 
-# Wait for external LoadBalancer IP
 wait_for_lb_ip() {
   info "[dns] Waiting for ingress external IP..."
   local lb_ip=""
@@ -212,8 +202,6 @@ wait_for_lb_ip() {
   return 1
 }
 
-
-# Upsert Cloudflare DNS A record
 upsert_cloudflare() {
   local lb_ip="$1"
 
@@ -223,7 +211,6 @@ upsert_cloudflare() {
 
   info "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $lb_ip"
 
-  # Find existing record id (if any)
   local rec_id
   rec_id="$(curl -sS -X GET \
     "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records?type=A&name=$CLOUDFLARE_RECORD_NAME" \
@@ -231,7 +218,6 @@ upsert_cloudflare() {
     -H "Content-Type: application/json" \
     | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',[]); print(r[0]['id'] if r else '')")"
 
-  # Body for create/update
   local body
   body="$(python3 -c "import json; print(json.dumps({
     'type':'A',
@@ -297,6 +283,14 @@ create_gitlab_regcreds() {
       --dry-run=client -o yaml | kubectl apply -f -
   else
     warn "[registry] checkers deploy creds not set; skipping $K8S_REGCRED_CHECKERS."
+  fi
+
+  if [[ -n "${SPRING_DATASOURCE_USERNAME:-}" && -n "${SPRING_DATASOURCE_PASSWORD:-}" ]]; then
+  # rabbitmq secrets
+  kubectl -n "$NS_GAMEPLATFORM" create secret generic "rabbitmq-secrets" \
+    --from-literal=username="$SPRING_DATASOURCE_USERNAME" \
+    --from-literal=password="$SPRING_DATASOURCE_PASSWORD" \
+    --dry-run=client -o yaml | kubectl apply -f -
   fi
 }
 
@@ -389,6 +383,7 @@ apply_db_init_job() {
 do_deploy() {
   # 1) Load TF vars / CI vars from secrets/.env (if present)
   load_tf_env
+  load_app_env
 
   if [[ -n "${TF_VAR_credentials_file:-}" ]]; then
   export GOOGLE_APPLICATION_CREDENTIALS="${GOOGLE_APPLICATION_CREDENTIALS:-$TF_VAR_credentials_file}"
@@ -467,8 +462,7 @@ do_destroy() {
 
 
 # Entrypoint
-
-cmd="${1:-deploy}"  # <--- default action
+cmd="${1:-deploy}"
 
 # --update-secret zal de .env secret op GCP updaten met de versie die je lokaal op je PC hebt draaien
 if [[ "$cmd" == "--update-secret" ]]; then
@@ -478,7 +472,6 @@ fi
 
 case "$cmd" in
   deploy)
-    # Support: ./deploy_local.sh deploy --update-secret
     if [[ "${2:-}" == "--update-secret" ]]; then
       UPDATE_SECRET="true"
     fi
