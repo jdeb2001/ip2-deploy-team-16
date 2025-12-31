@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: checkers-api
+  namespace: gameplatform
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /api/$2
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - gameplatform.team16.dev
+      secretName: gameplatform-tls
+  rules:
+    - host: gameplatform.team16.dev
+      http:
+        paths:
+          - path: /checkers/api(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: checkers-backend
+                port:
+                  number: 8084

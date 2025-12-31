@@ -16,6 +16,11 @@ spec:
       imagePullSecrets:
         - name: gitlab-regcred-checkers
       containers:
+        - name: keycloak-proxy
+          image: alpine/socat:1.7.4.4-r0
+          args:
+            - "TCP-LISTEN:8180,fork,reuseaddr"
+            - "TCP:idp-keycloak:8080"
         - name: backend
           image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/checkers/backend:latest
           imagePullPolicy: Always
@@ -35,3 +40,20 @@ spec:
                 secretKeyRef:
                   name: gameplatform-secrets
                   key: RABBITMQ_DEFAULT_PASSWORD
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              value: "https://gameplatform.team16.dev/auth/realms/GamePlatform"
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI
+              value: "http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs"
+            - name: JAVA_TOOL_OPTIONS
+              value: >-
+                -Dspring.security.oauth2.resourceserver.jwt.jwk-set-uri=http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs
+                -Dspring.security.oauth2.resourceserver.jwt.issuer-uri=https://gameplatform.team16.dev/auth/realms/GamePlatform
+            - name: PLATFORM_URL
+              value: "http://backend-app:8080"
+            - name: SPRING_APPLICATION_JSON
+              value: |
+                {
+                  "platform": {
+                    "url": "http://backend-app:8080"
+                  }
+                }

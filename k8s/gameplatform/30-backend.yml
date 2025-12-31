@@ -24,6 +24,13 @@ spec:
             - "TCP:idp-keycloak:8080"
           ports:
             - containerPort: 8180
+        - name: checkers-proxy
+          image: alpine/socat:1.7.4.4-r0
+          args:
+            - "TCP-LISTEN:8084,fork,reuseaddr"
+            - "TCP:checkers-backend:8084"
+          ports:
+            - containerPort: 8084
 
         # 2) Backend app
         - name: backend
@@ -102,7 +109,7 @@ spec:
               value: "https://gameplatform.team16.dev/auth/realms/GamePlatform"
             # jwk = haal keys via localhost proxy (stabiel binnen cluster)
             - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI
-              value: "http://localhost:8180/auth/realms/GamePlatform/protocol/openid-connect/certs"
+              value: "http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs"
 
 ---
 apiVersion: v1
