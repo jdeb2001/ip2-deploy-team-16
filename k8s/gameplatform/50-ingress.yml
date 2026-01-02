@@ -15,24 +15,7 @@ spec:
     - host: gameplatform.team16.dev
       http:
         paths:
-          # --- CHECKERS ROUTES ---
-          - path: /checkers
-            pathType: Prefix
-            backend:
-              service:
-                name: checkers-frontend
-                port:
-                  number: 80
-
-          - path: /checkers/api
-            pathType: Prefix
-            backend:
-              service:
-                name: checkers-backend
-                port:
-                  number: 8084
-
-          # --- MAIN PLATFORM ROUTES ---
+          # Backend API (blijft /api, geen rewrite)
           - path: /api
             pathType: Prefix
             backend:
@@ -41,6 +24,7 @@ spec:
                 port:
                   number: 8080
 
+          # Actuator (blijft /actuator, geen rewrite)
           - path: /actuator
             pathType: Prefix
             backend:
@@ -49,6 +33,7 @@ spec:
                 port:
                   number: 8080
 
+          # Frontend
           - path: /
             pathType: Prefix
             backend:

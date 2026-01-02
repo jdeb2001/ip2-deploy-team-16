@@ -5,13 +5,8 @@ metadata:
   namespace: gameplatform
   annotations:
     nginx.ingress.kubernetes.io/use-regex: "true"
-    nginx.ingress.kubernetes.io/rewrite-target: /$2
-    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
 spec:
   ingressClassName: nginx
-  tls:
-    - hosts: [gameplatform.team16.dev]
-      secretName: gameplatform-tls
   rules:
     - host: gameplatform.team16.dev
       http:
@@ -22,13 +17,11 @@ spec:
               service:
                 name: tictactoe-frontend
                 port:
-                  number: 3001
-
-          # BELANGRIJK: dit vangt /tictactoe/assets/... op
+                  number: 80
           - path: /tictactoe(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
                 name: tictactoe-frontend
                 port:
-                  number: 3001
+                  number: 80

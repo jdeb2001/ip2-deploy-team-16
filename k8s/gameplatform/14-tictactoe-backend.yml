@@ -69,6 +69,8 @@ spec:
             - name: AI_SERVICE_URL
               value: "http://ai-player:8000"
 
+            - name: KEYCLOAK_JWK_SET_URI
+              value: "http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs"
 ---
 apiVersion: v1
 kind: Service

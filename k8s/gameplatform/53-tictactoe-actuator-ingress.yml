@@ -7,14 +7,17 @@ metadata:
     nginx.ingress.kubernetes.io/use-regex: "true"
     nginx.ingress.kubernetes.io/rewrite-target: /actuator/$2
 spec:
-  ingressClassName: nginx
-  tls:
-    - hosts: [gameplatform.team16.dev]
-      secretName: gameplatform-tls
   rules:
     - host: gameplatform.team16.dev
       http:
         paths:
+          - path: /games/tictactoe/actuator(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: tictactoe-backend
+                port:
+                  number: 8083
           - path: /tictactoe/actuator(/|$)(.*)
             pathType: ImplementationSpecific
             backend:

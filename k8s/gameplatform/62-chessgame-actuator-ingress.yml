@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: chessgame-actuator
+  namespace: gameplatform
+  annotations:
+    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /actuator/$2
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [gameplatform.team16.dev]
+      secretName: gameplatform-tls
+  rules:
+    - host: gameplatform.team16.dev
+      http:
+        paths:
+          - path: /chessgame/api/actuator(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: chessgame-backend
+                port:
+                  number: 8080
