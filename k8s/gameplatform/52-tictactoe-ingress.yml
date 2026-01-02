@@ -1,0 +1,34 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tictactoe-frontend-ingress
+  namespace: gameplatform
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [gameplatform.team16.dev]
+      secretName: gameplatform-tls
+  rules:
+    - host: gameplatform.team16.dev
+      http:
+        paths:
+          - path: /games/tictactoe(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: tictactoe-frontend
+                port:
+                  number: 3001
+
+          # BELANGRIJK: dit vangt /tictactoe/assets/... op
+          - path: /tictactoe(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: tictactoe-frontend
+                port:
+                  number: 3001

@@ -1,0 +1,73 @@
+# 60-chessgame-backend.yml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chessgame-backend
+  namespace: gameplatform
+  labels:
+    app: chessgame-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chessgame-backend
+  template:
+    metadata:
+      labels:
+        app: chessgame-backend
+    spec:
+      containers:
+        - name: chessgame-backend
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/demo-content/chessgame/back:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: gameplatform-config
+          env:
+            - name: SPRING_RABBITMQ_HOST
+              value: "rabbitmq"
+            - name: SPRING_RABBITMQ_PORT
+              value: "5672"
+            - name: SPRING_RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: RABBITMQ_DEFAULT_USER
+            - name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: RABBITMQ_DEFAULT_PASS
+            - name: SPRING_RABBITMQ_VIRTUAL_HOST
+              value: "/"
+---
+# Service 1: normale service naam (handig voor jezelf)
+apiVersion: v1
+kind: Service
+metadata:
+  name: chessgame-backend
+  namespace: gameplatform
+spec:
+  selector:
+    app: chessgame-backend
+  ports:
+    - port: 8080
+      targetPort: 8080
+  type: ClusterIP
+---
+# Service 2: alias EXACT zoals de chess frontend verwacht in nginx config:
+# upstream "app_chessgame_back"
+apiVersion: v1
+kind: Service
+metadata:
+  name: app-chessgame-back
+  namespace: gameplatform
+spec:
+  selector:
+    app: chessgame-backend
+  ports:
+    - port: 8080
+      targetPort: 8080
+  type: ClusterIP
