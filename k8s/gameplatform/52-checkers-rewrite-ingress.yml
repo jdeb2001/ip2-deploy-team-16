@@ -9,8 +9,7 @@ metadata:
 spec:
   ingressClassName: nginx
   tls:
-    - hosts:
-        - gameplatform.team16.dev
+    - hosts: [gameplatform.team16.dev]
       secretName: gameplatform-tls
   rules:
     - host: gameplatform.team16.dev

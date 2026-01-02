@@ -63,27 +63,48 @@ spec:
             - name: SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA
               value: gameplatform
 
-            # Mail
+           # Mail (host/port + props from ConfigMap, creds from Secret)
             - name: SPRING_MAIL_HOST
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_HOST
+
             - name: SPRING_MAIL_PORT
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_PORT
+
             - name: SPRING_MAIL_USERNAME
               valueFrom:
-                configMapKeyRef:
-                  name: gameplatform-config
+                secretKeyRef:
+                  name: gameplatform-secrets
                   key: SPRING_MAIL_USERNAME
+
             - name: SPRING_MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: SPRING_MAIL_PASSWORD
+
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
-                  key: SPRING_MAIL_PASSWORD
+                  key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
+
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED
 
             # RabbitMQ
             - name: SPRING_RABBITMQ_HOST

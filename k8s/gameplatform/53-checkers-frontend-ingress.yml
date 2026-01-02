@@ -3,6 +3,8 @@ kind: Ingress
 metadata:
   name: checkers-frontend
   namespace: gameplatform
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
 spec:
   ingressClassName: nginx
   tls:
@@ -12,8 +14,8 @@ spec:
     - host: gameplatform.team16.dev
       http:
         paths:
-          - path: /checkers
-            pathType: Prefix
+          - path: /checkers(?!/api)(/|$).*
+            pathType: ImplementationSpecific
             backend:
               service:
                 name: checkers-frontend
