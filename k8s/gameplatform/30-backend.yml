@@ -105,6 +105,17 @@ spec:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED
+                  
+            - name: PAYMENT_REDIRECT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: PAYMENT_REDIRECT_URL
+            - name: PAYMENT_CATALOG_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: PAYMENT_CATALOG_API_URL
 
             # RabbitMQ
             - name: SPRING_RABBITMQ_HOST
