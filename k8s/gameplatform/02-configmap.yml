@@ -18,8 +18,13 @@ data:
   # Spring datasource URL (point to Postgres service)
   SPRING_DATASOURCE_URL: "jdbc:postgresql://app-postgres:5432/gameplatform"
 
-    # >>> NIEUW: mail-config (dummy, gewoon om Spring tevreden te houden)
-  SPRING_MAIL_HOST: "dummy"
+  # Gmail SMTP (matches compose)
+  SPRING_MAIL_HOST: "smtp.gmail.com"
   SPRING_MAIL_PORT: "587"
-  SPRING_MAIL_USERNAME: "dummy"
-  SPRING_MAIL_PASSWORD: "dummy"
+
+  # Mail properties (matches compose)
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+  SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"
+  PAYMENT_REDIRECT_URL: "https://gameplatform.team16.dev/"
+  PAYMENT_CATALOG_API_URL: "https://gameplatform.team16.dev/"

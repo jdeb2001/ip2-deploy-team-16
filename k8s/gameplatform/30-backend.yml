@@ -24,6 +24,13 @@ spec:
             - "TCP:idp-keycloak:8080"
           ports:
             - containerPort: 8180
+        - name: checkers-proxy
+          image: alpine/socat:1.7.4.4-r0
+          args:
+            - "TCP-LISTEN:8084,fork,reuseaddr"
+            - "TCP:checkers-backend:8084"
+          ports:
+            - containerPort: 8084
 
         # 2) Backend app
         - name: backend
@@ -56,27 +63,59 @@ spec:
             - name: SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA
               value: gameplatform
 
-            # Mail
+           # Mail (host/port + props from ConfigMap, creds from Secret)
             - name: SPRING_MAIL_HOST
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_HOST
+
             - name: SPRING_MAIL_PORT
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
                   key: SPRING_MAIL_PORT
+
             - name: SPRING_MAIL_USERNAME
               valueFrom:
-                configMapKeyRef:
-                  name: gameplatform-config
+                secretKeyRef:
+                  name: gameplatform-secrets
                   key: SPRING_MAIL_USERNAME
+
             - name: SPRING_MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: gameplatform-secrets
+                  key: SPRING_MAIL_PASSWORD
+
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
               valueFrom:
                 configMapKeyRef:
                   name: gameplatform-config
-                  key: SPRING_MAIL_PASSWORD
+                  key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
+
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED
+                  
+            - name: PAYMENT_REDIRECT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: PAYMENT_REDIRECT_URL
+            - name: PAYMENT_CATALOG_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: PAYMENT_CATALOG_API_URL
 
             # RabbitMQ
             - name: SPRING_RABBITMQ_HOST
@@ -102,7 +141,7 @@ spec:
               value: "https://gameplatform.team16.dev/auth/realms/GamePlatform"
             # jwk = haal keys via localhost proxy (stabiel binnen cluster)
             - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI
-              value: "http://localhost:8180/auth/realms/GamePlatform/protocol/openid-connect/certs"
+              value: "http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs"
 
 ---
 apiVersion: v1

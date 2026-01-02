@@ -29,6 +29,8 @@ K8S_GAMEPLATFORM_SECRET="${K8S_GAMEPLATFORM_SECRET:-gameplatform-secrets}"
 K8S_REGCRED_GAMEPLATFORM="${K8S_REGCRED_GAMEPLATFORM:-gitlab-regcred-gameplatform}"
 K8S_REGCRED_CHECKERS="${K8S_REGCRED_CHECKERS:-gitlab-regcred-checkers}"
 K8S_REGCRED_TICTACTOE="${K8S_REGCRED_TICTACTOE:-gitlab-regcred-tictactoe}"
+K8S_REGCRED_AIPLAYER_CHECKERS="${K8S_REGCRED_AIPLAYER_CHECKERS:-gitlab-regcred-aiplayer-checkers}"
+K8S_REGCRED_ACL="${K8S_REGCRED_ACL:-gitlab-regcred-acl}"
 
 # Local env files
 ENV_TF_FILE="${ENV_TF_FILE:-secrets/.env}"
@@ -283,6 +285,32 @@ create_gitlab_regcreds() {
       --dry-run=client -o yaml | kubectl apply -f -
   else
     warn "[registry] checkers deploy creds not set; skipping $K8S_REGCRED_CHECKERS."
+  fi
+
+  # Checkers AI Player regcred
+  if [[ -n "${TF_VAR_gitlab_deploy_username_aiplayer_checkers:-}" && -n "${TF_VAR_gitlab_deploy_password_aiplayer_checkers:-}" ]]; then
+    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_AIPLAYER_CHECKERS in $NS_GAMEPLATFORM"
+    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_AIPLAYER_CHECKERS" \
+      --docker-server=registry.gitlab.com \
+      --docker-username="$TF_VAR_gitlab_deploy_username_aiplayer_checkers" \
+      --docker-password="$TF_VAR_gitlab_deploy_password_aiplayer_checkers" \
+      --docker-email="devnull@example.com" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  else
+    warn "[registry] AI player checkers deploy creds not set; skipping $K8S_REGCRED_AIPLAYER_CHECKERS."
+  fi
+
+  # ACL regcred
+  if [[ -n "${TF_VAR_gitlab_deploy_username_acl:-}" && -n "${TF_VAR_gitlab_deploy_password_acl:-}" ]]; then
+    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_ACL in $NS_GAMEPLATFORM"
+    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_ACL" \
+      --docker-server=registry.gitlab.com \
+      --docker-username="$TF_VAR_gitlab_deploy_username_acl" \
+      --docker-password="$TF_VAR_gitlab_deploy_password_acl" \
+      --docker-email="devnull@example.com" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  else
+    warn "[registry] ACL deploy creds not set, skipping $K8S_REGCRED_ACL"
   fi
 
   if [[ -n "${SPRING_DATASOURCE_USERNAME:-}" && -n "${SPRING_DATASOURCE_PASSWORD:-}" ]]; then
