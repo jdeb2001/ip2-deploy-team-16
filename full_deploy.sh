@@ -18,6 +18,10 @@ NS_TICTACTOE="${NS_TICTACTOE:-tictactoe}"
 K8S_NGINX_INGRESS_YAML="${K8S_NGINX_INGRESS_YAML:-k8s/nginx/ingress-nginx.yaml}"
 K8S_GAMEPLATFORM_DIR="${K8S_GAMEPLATFORM_DIR:-k8s/gameplatform}"
 K8S_CHECKERS_DIR="${K8S_CHECKERS_DIR:-k8s/checkers}"
+JOB_DB_INIT_YAML="${JOB_DB_INIT_YAML:-k8s/db-init-job.yaml}"
+
+INFRA_POSTGRES="${K8S_GAMEPLATFORM_DIR}/10-postgres.yml"
+INFRA_RABBITMQ="${K8S_GAMEPLATFORM_DIR}/12-rabbitmq.yaml"
 
 # Secret Manager secret that contains a full .env file (same as CI)
 GAMEPLATFORM_SECRET_NAME="${GAMEPLATFORM_SECRET_NAME:-gameplatform-env}"
@@ -54,27 +58,21 @@ require_file() {
   [[ -f "$1" ]] || err "File not found: $1"
 }
 
+cleanup() {
+  :
+}
+
+trap cleanup EXIT
+
 usage() {
   cat <<EOF
 Usage:
-  ./deploy_local.sh deploy
-  ./deploy_local.sh deploy --update-secret
-  ./deploy_local.sh update-secret
-  ./deploy_local.sh destroy
+  $(basename "$0") deploy [options]
+  $(basename "$0") update-secret
+  $(basename "$0") destroy
 
-Key env vars:
-  ENV_TF_FILE      (default: secrets/.env)
-  ENV_APP_FILE     (default: secrets/gameplatform.env)
-  UPDATE_SECRET    (default: false)
-
-Cloudflare DNS upsert (optional, only if set):
-  CLOUDFLARE_RECORD_NAME
-  CLOUDFLARE_ZONE_ID
-  CLOUDFLARE_API_TOKEN
-
-GitLab registry creds for imagePullSecret (optional, only if set):
-  TF_VAR_gitlab_deploy_username_gameplatform
-  TF_VAR_gitlab_deploy_password_gameplatform
+Options:
+  --update-secret   Update Secret Manager from local .env before deploying
 EOF
 }
 
@@ -83,7 +81,7 @@ preflight() {
   need_cmd gcloud
   need_cmd kubectl
   need_cmd curl
-  need_cmd python3
+  need_cmd jq
 
   [[ -d "$TF_ROOT" ]] || err "Terraform directory not found: $TF_ROOT"
   require_file "$K8S_NGINX_INGRESS_YAML"
@@ -123,9 +121,9 @@ gcloud_login_if_needed() {
 configure_gcloud() {
   gcloud_login_if_needed
   info "Configuring gcloud project/region/zone"
-  gcloud config set project "$GCP_PROJECT_ID" >/dev/null
-  gcloud config set compute/region "$GKE_REGION" >/dev/null
-  gcloud config set compute/zone "$GKE_ZONE" >/dev/null
+  gcloud config set project "$GCP_PROJECT_ID" --quiet >/dev/null
+  gcloud config set compute/region "$GKE_REGION" --quiet >/dev/null
+  gcloud config set compute/zone "$GKE_ZONE" --quiet >/dev/null
 }
 
 terraform_apply() {
@@ -149,13 +147,14 @@ get_credentials() {
   info "Fetching GKE credentials"
   gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" \
     --region "$GKE_REGION" \
-    --project "$GCP_PROJECT_ID" >/dev/null
+    --project "$GCP_PROJECT_ID" --quiet >/dev/null
   kubectl cluster-info >/dev/null
 }
 
 ensure_namespaces() {
-  kubectl get ns "$NS_GAMEPLATFORM" >/dev/null 2>&1 || kubectl create ns "$NS_GAMEPLATFORM" >/dev/null
-  kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"   >/dev/null
+  for ns in "$NS_GAMEPLATFORM" "$NS_TICTACTOE"; do
+    kubectl get ns "$ns" >/dev/null 2>&1 || kubectl create ns "$ns" >/dev/null
+  done
 }
 
 ensure_tls_secret() {
@@ -170,8 +169,8 @@ ensure_tls_secret() {
 
   info "[tls] Creating/updating Kubernetes TLS secret '$secret_name' in namespace '$ns'"
   kubectl -n "$ns" create secret tls "$secret_name" \
-    --cert=/tmp/cf-origin.crt \
-    --key=/tmp/cf-origin.key \
+    --cert=<(gcloud secrets versions access latest --secret="$crt_secret") \
+    --key=<(gcloud secrets versions access latest --secret="$key_secret") \
     --dry-run=client -o yaml | kubectl apply -f -
 }
 
@@ -213,105 +212,67 @@ upsert_cloudflare() {
 
   info "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $lb_ip"
 
+  # Uses jq instead of python
   local rec_id
-  rec_id="$(curl -sS -X GET \
-    "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records?type=A&name=$CLOUDFLARE_RECORD_NAME" \
+  rec_id="$(curl -sS -X GET "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records?type=A&name=$CLOUDFLARE_RECORD_NAME" \
     -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
     -H "Content-Type: application/json" \
-    | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',[]); print(r[0]['id'] if r else '')")"
+    | jq -r '.result[0].id // empty')"
 
   local body
-  body="$(python3 -c "import json; print(json.dumps({
-    'type':'A',
-    'name':'$CLOUDFLARE_RECORD_NAME',
-    'content':'$lb_ip',
-    'ttl':1,
-    'proxied': True
-  }))")"
+  body="$(jq -n --arg name "$CLOUDFLARE_RECORD_NAME" --arg content "$lb_ip" \
+    '{type: "A", name: $name, content: $content, ttl: 1, proxied: true}')"
 
   if [[ -n "$rec_id" ]]; then
     curl -sS -X PUT "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records/$rec_id" \
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
       -H "Content-Type: application/json" \
-      --data "$body" \
-      | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('success'), d" >/dev/null
+      --data "$body" | jq -e '.success' >/dev/null
     info "[dns] Updated existing record."
   else
     curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records" \
       -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
       -H "Content-Type: application/json" \
-      --data "$body" \
-      | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('success'), d" >/dev/null
+      --data "$body" | jq -e '.success' >/dev/null
     info "[dns] Created new record."
+  fi
+}
+
+ensure_docker_secret() {
+  local secret_name="$1"
+  local username="$2"
+  local password="$3"
+
+  if [[ -n "$username" && -n "$password" ]]; then
+    info "[registry] Creating/updating secret $secret_name in $NS_GAMEPLATFORM"
+    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$secret_name" \
+      --docker-server=registry.gitlab.com \
+      --docker-username="$username" \
+      --docker-password="$password" \
+      --docker-email="devnull@example.com" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  else
+    warn "[registry] Creds missing for $secret_name (skipping)"
   fi
 }
 
 # Registry secrets (voor front- en backend images)
 create_gitlab_regcreds() {
-  # Gameplatform regcred
-  if [[ -n "${TF_VAR_gitlab_deploy_username_gameplatform:-}" && -n "${TF_VAR_gitlab_deploy_password_gameplatform:-}" ]]; then
-    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_GAMEPLATFORM in $NS_GAMEPLATFORM"
-    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_GAMEPLATFORM" \
-      --docker-server=registry.gitlab.com \
-      --docker-username="$TF_VAR_gitlab_deploy_username_gameplatform" \
-      --docker-password="$TF_VAR_gitlab_deploy_password_gameplatform" \
-      --docker-email="devnull@example.com" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  else
-    warn "[registry] gameplatform deploy creds not set; skipping $K8S_REGCRED_GAMEPLATFORM."
-  fi
 
-  # Tictactoe regcred
-  if [[ -n "${TF_VAR_gitlab_deploy_username_tictactoe:-}" && -n "${TF_VAR_gitlab_deploy_password_tictactoe:-}" ]]; then
-    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_TICTACTOE in $NS_GAMEPLATFORM"
-    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_TICTACTOE" \
-      --docker-server=registry.gitlab.com \
-      --docker-username="$TF_VAR_gitlab_deploy_username_tictactoe" \
-      --docker-password="$TF_VAR_gitlab_deploy_password_tictactoe" \
-      --docker-email="devnull@example.com" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  else
-    warn "[registry] tictactoe deploy creds not set; skipping $K8S_REGCRED_TICTACTOE."
-  fi
+  ensure_docker_secret "${K8S_REGCRED_GAMEPLATFORM:-gitlab-regcred-gameplatform}" \
+    "${TF_VAR_gitlab_deploy_username_gameplatform:-}" "${TF_VAR_gitlab_deploy_password_gameplatform:-}"
+  
+  ensure_docker_secret "${K8S_REGCRED_TICTACTOE:-gitlab-regcred-tictactoe}" \
+    "${TF_VAR_gitlab_deploy_username_tictactoe:-}" "${TF_VAR_gitlab_deploy_password_tictactoe:-}"
 
-  # Checkers regcred
-  if [[ -n "${TF_VAR_gitlab_deploy_username_checkers:-}" && -n "${TF_VAR_gitlab_deploy_password_checkers:-}" ]]; then
-    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_CHECKERS in $NS_GAMEPLATFORM"
-    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_CHECKERS" \
-      --docker-server=registry.gitlab.com \
-      --docker-username="$TF_VAR_gitlab_deploy_username_checkers" \
-      --docker-password="$TF_VAR_gitlab_deploy_password_checkers" \
-      --docker-email="devnull@example.com" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  else
-    warn "[registry] checkers deploy creds not set; skipping $K8S_REGCRED_CHECKERS."
-  fi
+  ensure_docker_secret "${K8S_REGCRED_CHECKERS:-gitlab-regcred-checkers}" \
+    "${TF_VAR_gitlab_deploy_username_checkers:-}" "${TF_VAR_gitlab_deploy_password_checkers:-}"
+  
+  ensure_docker_secret "${K8S_REGCRED_AIPLAYER_CHECKERS:-gitlab-regcred-aiplayer-checkers}" \
+    "${TF_VAR_gitlab_deploy_username_aiplayer_checkers:-}" "${TF_VAR_gitlab_deploy_password_aiplayer_checkers:-}"
 
-  # Checkers AI Player regcred
-  if [[ -n "${TF_VAR_gitlab_deploy_username_aiplayer_checkers:-}" && -n "${TF_VAR_gitlab_deploy_password_aiplayer_checkers:-}" ]]; then
-    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_AIPLAYER_CHECKERS in $NS_GAMEPLATFORM"
-    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_AIPLAYER_CHECKERS" \
-      --docker-server=registry.gitlab.com \
-      --docker-username="$TF_VAR_gitlab_deploy_username_aiplayer_checkers" \
-      --docker-password="$TF_VAR_gitlab_deploy_password_aiplayer_checkers" \
-      --docker-email="devnull@example.com" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  else
-    warn "[registry] AI player checkers deploy creds not set; skipping $K8S_REGCRED_AIPLAYER_CHECKERS."
-  fi
-
-  # ACL regcred
-  if [[ -n "${TF_VAR_gitlab_deploy_username_acl:-}" && -n "${TF_VAR_gitlab_deploy_password_acl:-}" ]]; then
-    info "[registry] Creating/updating docker-registry secret $K8S_REGCRED_ACL in $NS_GAMEPLATFORM"
-    kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry "$K8S_REGCRED_ACL" \
-      --docker-server=registry.gitlab.com \
-      --docker-username="$TF_VAR_gitlab_deploy_username_acl" \
-      --docker-password="$TF_VAR_gitlab_deploy_password_acl" \
-      --docker-email="devnull@example.com" \
-      --dry-run=client -o yaml | kubectl apply -f -
-  else
-    warn "[registry] ACL deploy creds not set, skipping $K8S_REGCRED_ACL"
-  fi
+  ensure_docker_secret "${K8S_REGCRED_ACL:-gitlab-regcred-acl}" \
+    "${TF_VAR_gitlab_deploy_username_acl:-}" "${TF_VAR_gitlab_deploy_password_acl:-}"
 
   if [[ -n "${SPRING_DATASOURCE_USERNAME:-}" && -n "${SPRING_DATASOURCE_PASSWORD:-}" ]]; then
   # rabbitmq secrets
@@ -328,44 +289,23 @@ create_gitlab_regcreds() {
 # This allows a deployer to "promote" local changes into the shared source of truth.
 maybe_update_secretmanager_from_app_env() {
   if [[ "$UPDATE_SECRET" != "true" ]]; then
-    info "[secrets] UPDATE_SECRET=false, skipping Secret Manager update."
+    info "[secrets] UPDATE_SECRET != true, skipping upload."
     return 0
   fi
-
   require_file "$ENV_APP_FILE"
-
-  info "[secrets] Updating Secret Manager secret '$GAMEPLATFORM_SECRET_NAME' from '$ENV_APP_FILE'"
-  info "[secrets] This creates a NEW secret version (requires secretmanager.versions.add permission)."
-
- 
+  
+  info "[secrets] Uploading $ENV_APP_FILE to Secret Manager ($GAMEPLATFORM_SECRET_NAME)"
   if ! gcloud secrets describe "$GAMEPLATFORM_SECRET_NAME" >/dev/null 2>&1; then
-    warn "[secrets] Secret '$GAMEPLATFORM_SECRET_NAME' does not exist; creating it."
     gcloud secrets create "$GAMEPLATFORM_SECRET_NAME" --replication-policy="automatic" >/dev/null
   fi
-
   gcloud secrets versions add "$GAMEPLATFORM_SECRET_NAME" --data-file="$ENV_APP_FILE" >/dev/null
-  info "[secrets] Secret updated: added new version."
 }
 
-
-# Fetch the app env file from Secret Manager to /tmp (same as CI),
-# then create/update Kubernetes secret from that env file.
-fetch_secretmanager_env_to_tmp() {
-  local tmpfile="/tmp/gameplatform.env"
-  info "[secrets] Fetching Secret Manager secret: $GAMEPLATFORM_SECRET_NAME -> $tmpfile"
-  gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > "$tmpfile"
-
-  info "[secrets] Keys in env file:"
-  cut -d= -f1 "$tmpfile" | sed '/^\s*$/d' | sort >&2
-
-  echo "$tmpfile"
-}
-
-apply_k8s_secret_from_envfile() {
-  local envfile="$1"
-  info "[secrets] Applying K8s Secret/$K8S_GAMEPLATFORM_SECRET from env file (CI parity)"
+apply_k8s_secret_direct() {
+  info "[secrets] Applying K8s Secret/$K8S_GAMEPLATFORM_SECRET from Secret Manager"
+  
   kubectl -n "$NS_GAMEPLATFORM" create secret generic "$K8S_GAMEPLATFORM_SECRET" \
-    --from-env-file="$envfile" \
+    --from-env-file=<(gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME") \
     --dry-run=client -o yaml | kubectl apply -f -
 }
 
@@ -393,11 +333,9 @@ show_status() {
 }
 
 apply_db_init_job() {
-  #HARDCODED VOORLOPIG, FIX DIT LATER
-  local job_yaml="k8s/db-init-job.yaml"
-  info "[db-init] Recreating db init job"
-  kubectl -n "$NS_GAMEPLATFORM" delete job db-init-gameplatform --ignore-not-found=true
-  kubectl -n "$NS_GAMEPLATFORM" apply -f "$job_yaml"
+  info "[db-init] Recreating db init job from $JOB_DB_INIT_YAML"
+  # kubectl -n "$NS_GAMEPLATFORM" delete job db-init-gameplatform --ignore-not-found=true
+  kubectl -n "$NS_GAMEPLATFORM" apply -f "$JOB_DB_INIT_YAML"
 
   if ! kubectl -n "$NS_GAMEPLATFORM" wait --for=condition=complete job/db-init-gameplatform --timeout="$WAIT_DEPLOY_TIMEOUT"; then
     kubectl -n "$NS_GAMEPLATFORM" logs job/db-init-gameplatform --all-containers=true || true
@@ -430,8 +368,6 @@ do_deploy() {
   # 5) Get kube credentials + ensure namespaces exist
   get_credentials
   ensure_namespaces
-
-  # TLS
   ensure_tls_secret
 
   # 6) Install ingress-nginx and wait ready
@@ -448,26 +384,41 @@ do_deploy() {
   create_gitlab_regcreds
 
   # 9) Fetch app env from Secret Manager -> apply as K8s Secret
-  envfile="$(fetch_secretmanager_env_to_tmp)"
-  apply_k8s_secret_from_envfile "$envfile"
+  apply_k8s_secret_direct
 
-  # 10) Apply K8s manifests and wait
-  apply_gameplatform_manifests
+  # STAGE 1: INFRASTRUCTURE
+  info "[k8s] Launching Core Infrastructure (Postgres, RabbitMQ)"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$INFRA_POSTGRES"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$INFRA_RABBITMQ"
 
-  # wait for postgres first
+  info "[k8s] Waiting for Postgres..."
   kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/app-postgres --timeout="$WAIT_DEPLOY_TIMEOUT"
 
-  # run DB init job (schema + grants)
+  info "[k8s] Waiting for RabbitMQ..."
+  kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/rabbitmq --timeout="$WAIT_DEPLOY_TIMEOUT"
+
+  # STAGE 2: Database initialization
+  info "[k8s] Running DB initialization now"
   apply_db_init_job
 
-  # IMPORTANT: restart backend so Hibernate runs after schema exists
-  kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/backend-app
-  kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app --timeout="$WAIT_DEPLOY_TIMEOUT"
+  # STAGE 3: applications and restarts
+  info "[k8s] Applying applications now"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_GAMEPLATFORM_DIR"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHECKERS_DIR"
 
-  # now rollout the rest
+  info "[k8s] Restarting backend for fresh database connection..."
+  kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/backend-app
+  # fixes checkers backend race condition
+  kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/checkers-backend || warn "Could not restart checkers-backend (check deployment name?)"
+
+  # STAGE 4: final verification
+  info "[k8s] Waiting for rollouts"
+
+  # now wait for the rest to roll out
   wait_rollouts
 
   # 11) Show status
+  info "[k8s] Status:"
   show_status
 
   info "Deploy done."

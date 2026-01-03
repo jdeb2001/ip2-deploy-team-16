@@ -18,6 +18,25 @@ spec:
           image: postgres:17.6-alpine
           ports:
             - containerPort: 5432
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - pg_isready -h localhost -U "$POSTGRES_USER"
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+          
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - pg_isready -h localhost -U "$POSTGRES_USER"
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
           env:
             - name: POSTGRES_USER
               valueFrom:
@@ -41,7 +60,7 @@ spec:
               mountPath: /var/lib/postgresql/data
       volumes:
         - name: postgres-data
-          emptyDir: {} # TODO: replace with PVC in real prod
+          emptyDir: {} 
 ---
 apiVersion: v1
 kind: Service

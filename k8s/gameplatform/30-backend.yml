@@ -13,6 +13,10 @@ spec:
       labels:
         app: backend-app
     spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.28
+          command: ['sh', '-c', "until nslookup app-postgres.$(cat /var/run/secrets/kubernetes.io/serviceaccount/namespace).svc.cluster.local; do echo waiting for postgres; sleep 2; done"]
       imagePullSecrets:
         - name: gitlab-regcred-gameplatform
       containers:
@@ -37,8 +41,18 @@ spec:
           image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/gameplatform/backend:latest
           imagePullPolicy: Always
           ports:
-            # jouw app luistert effectief op 8081 (netstat)
             - containerPort: 8081
+          readinessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 45
+            periodSeconds: 10
           env:
             - name: SPRING_DATASOURCE_URL
               valueFrom:
@@ -63,7 +77,7 @@ spec:
             - name: SPRING_JPA_PROPERTIES_HIBERNATE_DEFAULT_SCHEMA
               value: gameplatform
 
-           # Mail (host/port + props from ConfigMap, creds from Secret)
+           # Mail
             - name: SPRING_MAIL_HOST
               valueFrom:
                 configMapKeyRef:
@@ -136,10 +150,8 @@ spec:
               value: "/"
 
             # OIDC/JWT
-            # issuer = wat in je token "iss" staat (meestal de publieke URL)
             - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
               value: "https://gameplatform.team16.dev/auth/realms/GamePlatform"
-            # jwk = haal keys via localhost proxy (stabiel binnen cluster)
             - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI
               value: "http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs"
 
