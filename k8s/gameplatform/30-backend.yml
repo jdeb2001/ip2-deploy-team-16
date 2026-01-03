@@ -127,11 +127,11 @@ spec:
             - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI
               value: "http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs"
             - name: GAME_TICTACTOE_FRONTEND_URL
-              value: "https://gameplatform.team16.dev/tictactoe"
+              value: "tictactoe"
             - name: GAME_TICTACTOE_BACKEND_URL
               value: "http://tictactoe-backend:8083/api"
             - name: GAME_CHECKERS_FRONTEND_URL
-              value: "https://gameplatform.team16.dev/checkers"
+              value: "checkers"
             - name: GAME_CHECKERS_BACKEND_URL
               value: "http://checkers-backend:8084/api"
 

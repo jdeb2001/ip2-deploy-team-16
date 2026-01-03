@@ -7,6 +7,7 @@ metadata:
     nginx.ingress.kubernetes.io/use-regex: "true"
     nginx.ingress.kubernetes.io/rewrite-target: /api/$2
 spec:
+  ingressClassName: nginx
   rules:
     - host: gameplatform.team16.dev
       http:

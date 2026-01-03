@@ -38,7 +38,7 @@ spec:
             
             # Frontend URL (blijft hetzelfde)
             - name: GAME_TICTACTOE_FRONTEND_URL
-              value: "/tictactoe"
+              value: "tictactoe"
             
             # Backend URL: Hier is /api toegevoegd zodat het platform de juiste route pakt
             - name: GAME_TICTACTOE_BACKEND_URL

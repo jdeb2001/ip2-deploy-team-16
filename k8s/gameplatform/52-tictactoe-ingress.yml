@@ -5,6 +5,7 @@ metadata:
   namespace: gameplatform
   annotations:
     nginx.ingress.kubernetes.io/use-regex: "true"
+    # Zowel /games/tictactoe/... als /tictactoe/... wordt intern /tictactoe/... richting de frontend
     nginx.ingress.kubernetes.io/rewrite-target: /tictactoe$1$2
 spec:
   ingressClassName: nginx
@@ -12,9 +13,8 @@ spec:
     - host: gameplatform.team16.dev
       http:
         paths:
-         # CHANGE 1: Add (?!/api) to tell Nginx:
-          # "Match this ONLY if it does NOT contain /api"
-          - path: /games/tictactoe(?!/api)(/|$)(.*)
+          # /games/tictactoe -> /tictactoe (maar NIET voor /api of /actuator)
+          - path: /games/tictactoe(?!/(api|actuator))(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
@@ -22,8 +22,8 @@ spec:
                 port:
                   number: 80
 
-          # CHANGE 2: Add (?!/api) here as well
-          - path: /tictactoe(?!/api)(/|$)(.*)
+          # /tictactoe -> /tictactoe (maar NIET voor /api of /actuator)
+          - path: /tictactoe(?!/(api|actuator))(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
