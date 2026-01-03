@@ -31,10 +31,19 @@ spec:
                   name: gameplatform-secrets
                   key: RABBITMQ_DEFAULT_PASS
           readinessProbe:
-            tcpSocket:
-              port: 5672
-            initialDelaySeconds: 5
+            exec:
+              # Checks if the RabbitMQ application is actually running
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            initialDelaySeconds: 10
             periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          
+          livenessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            initialDelaySeconds: 30
+            periodSeconds: 10
 ---
 apiVersion: v1
 kind: Service

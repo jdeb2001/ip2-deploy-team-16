@@ -26,6 +26,17 @@ spec:
           imagePullPolicy: Always
           ports:
             - containerPort: 8084
+          readinessProbe:
+            tcpSocket:
+              port: 8084
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8084
+            initialDelaySeconds: 45
+            periodSeconds: 10
           envFrom:
             - configMapRef:
                 name: checkers-config
