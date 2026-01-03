@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chessgame-nginx-conf
+  namespace: gameplatform
+data:
+  default.conf: |
+    server {
+      listen 80;
+      server_name _;
+
+      root /usr/share/nginx/html;
+      index index.html;
+
+      # Fix: absolute asset paths in index.html omzetten naar /chessgame/assets/...
+      sub_filter_once off;
+      sub_filter_types text/html;
+      sub_filter 'href="/assets/' 'href="/chessgame/assets/';
+      sub_filter 'src="/assets/'  'src="/chessgame/assets/';
+
+      location / {
+        try_files $uri $uri/ /index.html;
+      }
+    }

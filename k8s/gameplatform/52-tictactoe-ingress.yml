@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tictactoe-frontend-ingress
+  namespace: gameplatform
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: gameplatform.team16.dev
+      http:
+        paths:
+          - path: /games/tictactoe(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: tictactoe-frontend
+                port:
+                  number: 80
+          - path: /tictactoe(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service:
+                name: tictactoe-frontend
+                port:
+                  number: 80
