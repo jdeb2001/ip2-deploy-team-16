@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acl-backend
+  namespace: gameplatform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: acl-backend
+  template:
+    metadata:
+      labels:
+        app: acl-backend
+    spec:
+      imagePullSecrets:
+        - name: gitlab-regcred-acl
+      containers:
+        - name: acl
+          image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/acl-chess/acl:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8085
+          env:
+            - name: CHESS_INTEGRATION_GAME-API-URL
+              value: "http://app-chessgame-back:8080"
+            - name: GAME_CHESS_FRONTEND_URL
+              value: "/chess"
+            - name: GAME_CHESS_BACKEND_URL
+              value: "http://acl-backend:8085/api/games"
+            - name: SPRING_RABBITMQ_HOST
+              value: "rabbitmq"
+            - name: SPRING_RABBITMQ_PORT
+              value: "5672"
+            - name: SPRING_RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secrets
+                  key: username
+            - name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secrets
+                  key: password
+          startupProbe:
+            tcpSocket:
+              port: 8085
+            failureThreshold: 60
+            periodSeconds: 5
+
+          readinessProbe:
+            tcpSocket:
+              port: 8085
+            initialDelaySeconds: 5
+            periodSeconds: 10
+
+          livenessProbe:
+            tcpSocket:
+              port: 8085
+            initialDelaySeconds: 30
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: acl-backend
+  namespace: gameplatform
+spec:
+  selector:
+    app: acl-backend
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
+  type: ClusterIP

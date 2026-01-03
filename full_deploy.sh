@@ -18,6 +18,7 @@ NS_TICTACTOE="${NS_TICTACTOE:-tictactoe}"
 K8S_NGINX_INGRESS_YAML="${K8S_NGINX_INGRESS_YAML:-k8s/nginx/ingress-nginx.yaml}"
 K8S_GAMEPLATFORM_DIR="${K8S_GAMEPLATFORM_DIR:-k8s/gameplatform}"
 K8S_CHECKERS_DIR="${K8S_CHECKERS_DIR:-k8s/checkers}"
+K8S_ACL_YAML="${K8S_ACL_YAML:-k8s/acl/acl.yaml}"
 JOB_DB_INIT_YAML="${JOB_DB_INIT_YAML:-k8s/db-init-job.yaml}"
 
 INFRA_POSTGRES="${K8S_GAMEPLATFORM_DIR}/10-postgres.yml"
@@ -275,11 +276,11 @@ create_gitlab_regcreds() {
     "${TF_VAR_gitlab_deploy_username_acl:-}" "${TF_VAR_gitlab_deploy_password_acl:-}"
 
   if [[ -n "${SPRING_DATASOURCE_USERNAME:-}" && -n "${SPRING_DATASOURCE_PASSWORD:-}" ]]; then
-  # rabbitmq secrets
-  kubectl -n "$NS_GAMEPLATFORM" create secret generic "rabbitmq-secrets" \
-    --from-literal=username="$SPRING_DATASOURCE_USERNAME" \
-    --from-literal=password="$SPRING_DATASOURCE_PASSWORD" \
-    --dry-run=client -o yaml | kubectl apply -f -
+    # rabbitmq secrets
+    kubectl -n "$NS_GAMEPLATFORM" create secret generic "rabbitmq-secrets" \
+      --from-literal=username="$SPRING_DATASOURCE_USERNAME" \
+      --from-literal=password="$SPRING_DATASOURCE_PASSWORD" \
+      --dry-run=client -o yaml | kubectl apply -f -
   fi
 }
 
@@ -405,6 +406,7 @@ do_deploy() {
   info "[k8s] Applying applications now"
   kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_GAMEPLATFORM_DIR"
   kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHECKERS_DIR"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_ACL_YAML"
 
   info "[k8s] Restarting backend for fresh database connection..."
   kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/backend-app

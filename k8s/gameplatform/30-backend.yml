@@ -47,6 +47,14 @@ spec:
             initialDelaySeconds: 45
             periodSeconds: 10
           env:
+            - name: LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB
+              value: "DEBUG"
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: "framework"
+            - name: SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES
+              value: ".*"
+            - name: SERVER_TOMCAT_REMOTEIP_PROTOCOL_HEADER
+              value: "X-Forwarded-Proto"
             - name: SPRING_DATASOURCE_URL
               valueFrom:
                 configMapKeyRef:
@@ -83,13 +91,13 @@ spec:
                   key: SPRING_MAIL_PORT
             - name: SPRING_MAIL_USERNAME
               valueFrom:
-                configMapKeyRef:
-                  name: gameplatform-config
+                secretKeyRef:
+                  name: gameplatform-secrets
                   key: SPRING_MAIL_USERNAME
             - name: SPRING_MAIL_PASSWORD
               valueFrom:
-                configMapKeyRef:
-                  name: gameplatform-config
+                secretKeyRef:
+                  name: gameplatform-secrets
                   key: SPRING_MAIL_PASSWORD
 
             # RabbitMQ
@@ -109,16 +117,23 @@ spec:
                   key: RABBITMQ_DEFAULT_PASSWORD
             - name: SPRING_RABBITMQ_VIRTUAL_HOST
               value: "/"
+            - name: MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE
+              value: "health,info,mappings,env"
+
 
             # OIDC/JWT
             - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
               value: "https://gameplatform.team16.dev/auth/realms/GamePlatform"
             - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI
-              value: "http://localhost:8180/auth/realms/GamePlatform/protocol/openid-connect/certs"
+              value: "http://idp-keycloak:8080/auth/realms/GamePlatform/protocol/openid-connect/certs"
             - name: GAME_TICTACTOE_FRONTEND_URL
-              value: "/tictactoe"
+              value: "https://gameplatform.team16.dev/tictactoe"
             - name: GAME_TICTACTOE_BACKEND_URL
               value: "http://tictactoe-backend:8083/api"
+            - name: GAME_CHECKERS_FRONTEND_URL
+              value: "https://gameplatform.team16.dev/checkers"
+            - name: GAME_CHECKERS_BACKEND_URL
+              value: "http://checkers-backend:8084/api"
 
 
 ---

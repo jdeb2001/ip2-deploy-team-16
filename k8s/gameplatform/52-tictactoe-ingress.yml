@@ -5,20 +5,25 @@ metadata:
   namespace: gameplatform
   annotations:
     nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /tictactoe$1$2
 spec:
   ingressClassName: nginx
   rules:
     - host: gameplatform.team16.dev
       http:
         paths:
-          - path: /games/tictactoe(/|$)(.*)
+         # CHANGE 1: Add (?!/api) to tell Nginx:
+          # "Match this ONLY if it does NOT contain /api"
+          - path: /games/tictactoe(?!/api)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
                 name: tictactoe-frontend
                 port:
                   number: 80
-          - path: /tictactoe(/|$)(.*)
+
+          # CHANGE 2: Add (?!/api) here as well
+          - path: /tictactoe(?!/api)(/|$)(.*)
             pathType: ImplementationSpecific
             backend:
               service:
