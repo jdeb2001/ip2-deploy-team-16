@@ -39,6 +39,9 @@ K8S_REGCRED_TICTACTOE="${K8S_REGCRED_TICTACTOE:-gitlab-regcred-tictactoe}"
 K8S_REGCRED_AIPLAYER_CHECKERS="${K8S_REGCRED_AIPLAYER_CHECKERS:-gitlab-regcred-aiplayer-checkers}"
 K8S_REGCRED_ACL="${K8S_REGCRED_ACL:-gitlab-regcred-acl}"
 
+CLOUDFLARE_RECORD_NAME="${CLOUDFLARE_RECORD_NAME:-gameplatform.team16.dev}"
+CLOUDFLARE_CHESS_RECORD_NAME="${CLOUDFLARE_CHESS_RECORD_NAME:-chessgame.team16.dev}"
+
 # Local env files
 ENV_TF_FILE="${ENV_TF_FILE:-secrets/.env}"
 ENV_APP_FILE="${ENV_APP_FILE:-secrets/gameplatform.env}"
@@ -621,6 +624,9 @@ do_deploy() {
 
   # 7) Wait for LB IP and optionally update Cloudflare DNS
   if lb_ip="$(wait_for_lb_ip)"; then
+    CLOUDFLARE_RECORD_NAME="${CLOUDFLARE_RECORD_NAME:-gameplatform.team16.dev}"
+    upsert_cloudflare "$lb_ip"
+    CLOUDFLARE_RECORD_NAME="${CLOUDFLARE_CHESS_RECORD_NAME:-chessgame.team16.dev}"
     upsert_cloudflare "$lb_ip"
   else
     warn "[dns] ingress external IP never appeared; skipping Cloudflare step."

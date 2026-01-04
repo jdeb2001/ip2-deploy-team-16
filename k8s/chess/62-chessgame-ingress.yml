@@ -1,24 +1,22 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: chessgame-frontend
+  name: chessgame-frontend-root
   namespace: gameplatform
   annotations:
-    nginx.ingress.kubernetes.io/use-forwarded-headers: "true"
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/use-regex: "true"
-    nginx.ingress.kubernetes.io/rewrite-target: /$2
 spec:
   ingressClassName: nginx
   tls:
-    - hosts: [gameplatform.team16.dev]
+    - hosts:
+        - chessgame.team16.dev
       secretName: gameplatform-tls
   rules:
-    - host: gameplatform.team16.dev
+    - host: chessgame.team16.dev
       http:
         paths:
-          - path: /chessgame(/|$)(.*)
-            pathType: ImplementationSpecific
+          - path: /
+            pathType: Prefix
             backend:
               service:
                 name: chessgame-frontend

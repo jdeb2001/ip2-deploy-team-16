@@ -16,73 +16,99 @@ variables:
   NS_GAMEPLATFORM: "gameplatform"
   NS_TICTACTOE: "tictactoe"
 
+  # Same defaults as your deploy script
+  K8S_NGINX_INGRESS_YAML: "k8s/nginx/ingress-nginx.yaml"
+  K8S_GAMEPLATFORM_DIR: "k8s/gameplatform"
+  K8S_CHECKERS_DIR: "k8s/checkers"
+  K8S_TICTACTOE_DIR: "k8s/tictactoe"
+  K8S_CHESS_DIR: "k8s/chess"
+  K8S_ACL_YAML: "k8s/acl/acl.yaml"
+  JOB_DB_INIT_YAML: "k8s/db-init-job.yaml"
+
+  INFRA_POSTGRES: "k8s/gameplatform/10-postgres.yml"
+  INFRA_RABBITMQ: "k8s/gameplatform/12-rabbitmq.yaml"
+
+  GAMEPLATFORM_SECRET_NAME: "gameplatform-env"
+  K8S_GAMEPLATFORM_SECRET: "gameplatform-secrets"
+
+  K8S_REGCRED_GAMEPLATFORM: "gitlab-regcred-gameplatform"
+  K8S_REGCRED_CHECKERS: "gitlab-regcred-checkers"
+  K8S_REGCRED_TICTACTOE: "gitlab-regcred-tictactoe"
+  K8S_REGCRED_AIPLAYER_CHECKERS: "gitlab-regcred-aiplayer-checkers"
+  K8S_REGCRED_ACL: "gitlab-regcred-acl"
+
+  # DNS records (your script upserts both to same LB IP)
+  CLOUDFLARE_RECORD_NAME: "gameplatform.team16.dev"
+  CLOUDFLARE_CHESS_RECORD_NAME: "chessgame.team16.dev"
+
+  # Timeouts/polling (align with script)
+  WAIT_INGRESS_TIMEOUT: "300s"
+  WAIT_DEPLOY_TIMEOUT: "300s"
+  LB_WAIT_RETRIES: "60"
+  LB_WAIT_SLEEP: "5"
+
+  # CI safety: your local script resets schema; keep opt-in here
+  RESET_SCHEMA: "false"
+
 workflow:
-  rules: 
-   # als je ervoor wilt zorgen dat bij elke push naar main een nieuwe deploy gerunt wordt, dan laat je dit staan
-    #- if: '$CI_COMMIT_BRANCH == "main"'
-    #- when: never
-  # voor testing gebruik ik een manuele pipeline voorlopig
+  rules:
     - if: '$CI_PIPELINE_SOURCE == "web" && $RUN_DEPLOY == "true"'
     - when: never
+
+# ---------- Shared snippets ----------
+.setup_gcp_key: &setup_gcp_key |
+  set -euo pipefail
+  if [ -f "$GCP_SA_KEY_JSON" ]; then
+    cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
+  else
+    printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
+  fi
+  python3 -c "import json; json.load(open('/tmp/gcp-key.json'))"
+  export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
+  export TF_VAR_credentials_file=/tmp/gcp-key.json
 
 .gcloud-kubectl:
   image: google/cloud-sdk:latest
   before_script:
+    - *setup_gcp_key
     - |
-      if [ -f "$GCP_SA_KEY_JSON" ]; then
-        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
-      else
-      printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
-      fi
+      set -euo pipefail
+      # cloud-sdk usually has python3; add jq/curl if missing
+      apt-get update -y >/dev/null
+      apt-get install -y jq curl >/dev/null
 
-      python3 -c "import json; json.load(open('/tmp/gcp-key.json'))"
+      gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
+      gcloud config set project "$GCP_PROJECT_ID" --quiet
+      gcloud config set compute/region "$GKE_REGION" --quiet
+      gcloud config set compute/zone "$GKE_ZONE" --quiet
+      gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" \
+        --region "$GKE_REGION" --project "$GCP_PROJECT_ID" --quiet
 
-    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
-    - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
-    - gcloud config set project "$GCP_PROJECT_ID"
-    - gcloud config set compute/region "$GKE_REGION"
-    - gcloud config set compute/zone "$GKE_ZONE"
-    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME"
-    - kubectl version --client=true
-    - kubectl cluster-info
+      kubectl version --client=true
+      kubectl cluster-info
 
-# Terraform
-
-terraform:init:
-  resource_group: terraform
-  image: 
+.terraform:
+  image:
     name: hashicorp/terraform:1.14
     entrypoint: [""]
-  stage: terraform
-  script:
-    - |
-      if [ -f "$GCP_SA_KEY_JSON" ]; then
-        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
-      else
-        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
-      fi
-    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
-    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
+  before_script:
+    - *setup_gcp_key
     - cd "$TF_ROOT"
+
+# ---------- Terraform ----------
+terraform:init:
+  extends: .terraform
+  stage: terraform
+  resource_group: terraform
+  script:
     - terraform init
 
 terraform:plan:
-  image: 
-    name: hashicorp/terraform:1.14
-    entrypoint: [""]
+  extends: .terraform
   stage: terraform
   needs: ["terraform:init"]
   resource_group: terraform
-  script: 
-    - |
-      if [ -f "$GCP_SA_KEY_JSON" ]; then
-        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
-      else
-        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
-      fi
-    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
-    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
-    - cd "$TF_ROOT"
+  script:
     - terraform init
     - terraform plan -out=tfplan
   artifacts:
@@ -91,9 +117,7 @@ terraform:plan:
     expire_in: 1 day
 
 terraform:apply:
-  image:
-    name: hashicorp/terraform:1.14
-    entrypoint: [""]
+  extends: .terraform
   stage: terraform
   needs:
     - job: terraform:plan
@@ -102,165 +126,399 @@ terraform:apply:
   allow_failure: false
   resource_group: terraform
   script:
-    - |
-      if [ -f "$GCP_SA_KEY_JSON" ]; then
-        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
-      else
-        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
-      fi
-    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
-    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
-    - cd "$TF_ROOT"
     - terraform init
-    - terraform apply -auto-approve
+    - terraform apply -auto-approve tfplan
 
+# ---------- Deploy ----------
 deploy:k8s:
   stage: deploy
-  image: google/cloud-sdk:latest
+  extends: .gcloud-kubectl
   needs:
     - job: terraform:apply
   when: manual
   script:
-    - set -euo pipefail
     - |
-      if [ -f "$GCP_SA_KEY_JSON" ]; then
-        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
-      else
-        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
-      fi
-    - gcloud auth activate-service-account --key-file=/tmp/gcp-key.json
-    - gcloud config set project "$GCP_PROJECT_ID"
-    - gcloud config set compute/region "$GKE_REGION"
-    
-    - gcloud container clusters get-credentials "$GKE_CLUSTER_NAME" --region "$GKE_REGION" --project "$GCP_PROJECT_ID"
+      set -euo pipefail
 
-    - kubectl get ns "$NS_GAMEPLATFORM" >/dev/null 2>&1 || kubectl create ns "$NS_GAMEPLATFORM"
-    - kubectl get ns "$NS_TICTACTOE"   >/dev/null 2>&1 || kubectl create ns "$NS_TICTACTOE"
+      info(){ echo -e "\033[1;34m[INFO]\033[0m $*" >&2; }
+      warn(){ echo -e "\033[1;33m[WARN]\033[0m $*" >&2; }
+      err(){  echo -e "\033[1;31m[ERR ]\033[0m $*" >&2; exit 1; }
 
-    - kubectl apply -f k8s/nginx/ingress-nginx.yaml
-    - kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
+      ensure_namespaces() {
+        for ns in "$NS_GAMEPLATFORM" "$NS_TICTACTOE"; do
+          kubectl get ns "$ns" >/dev/null 2>&1 || kubectl create ns "$ns" >/dev/null
+        done
+      }
 
-    # Wait for external IP on ingress-nginx
-    - |
-      set -eu
-      echo "[dns] Waiting for ingress external IP..."
-      for i in $(seq 1 60); do
-        LB_IP="$(kubectl -n ingress-nginx get svc ingress-nginx-controller -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)"
-        if [ -n "$LB_IP" ]; then
-          echo "[dns] Got IP: $LB_IP"
-          export LB_IP
-          break
+      apply_ingress_nginx() {
+        info "Applying ingress-nginx: $K8S_NGINX_INGRESS_YAML"
+        kubectl apply -f "$K8S_NGINX_INGRESS_YAML"
+        info "Waiting for ingress-nginx controller rollout"
+        kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout="$WAIT_INGRESS_TIMEOUT"
+      }
+
+      wait_for_lb_ip() {
+        info "[dns] Waiting for ingress external IP..."
+        local lb_ip=""
+        for i in $(seq 1 "$LB_WAIT_RETRIES"); do
+          lb_ip="$(kubectl -n ingress-nginx get svc ingress-nginx-controller \
+            -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true)"
+          if [ -n "${lb_ip:-}" ]; then
+            info "[dns] Got IP: $lb_ip"
+            echo "$lb_ip"
+            return 0
+          fi
+          info "[dns] No IP yet (attempt $i/$LB_WAIT_RETRIES), sleeping ${LB_WAIT_SLEEP}s..."
+          sleep "$LB_WAIT_SLEEP"
+        done
+        return 1
+      }
+
+      upsert_cloudflare() {
+        local record_name="$1"
+        local lb_ip="$2"
+
+        : "${CLOUDFLARE_ZONE_ID:?Missing CLOUDFLARE_ZONE_ID}"
+        : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+
+        info "[dns] Upserting Cloudflare record $record_name -> $lb_ip"
+
+        local rec_id
+        rec_id="$(curl -sS -X GET \
+          "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records?type=A&name=$record_name" \
+          -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+          -H "Content-Type: application/json" \
+          | jq -r '.result[0].id // empty')"
+
+        local body
+        body="$(jq -n --arg name "$record_name" --arg content "$lb_ip" \
+          '{type:"A", name:$name, content:$content, ttl:1, proxied:true}')"
+
+        if [ -n "$rec_id" ]; then
+          curl -sS -X PUT "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records/$rec_id" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$body" | jq -e '.success' >/dev/null
+          info "[dns] Updated existing record ($record_name)."
+        else
+          curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$body" | jq -e '.success' >/dev/null
+          info "[dns] Created new record ($record_name)."
         fi
-        echo "[dns] No IP yet, sleeping 5s..."
-        sleep 5
-      done
-      if [ -z "${LB_IP:-}" ]; then
-        echo "[dns] ERROR: ingress-nginx external IP never appeared."
-        exit 1
-      fi
+      }
 
-    # Upsert Cloudflare A record 
-    - |
-      set -euo pipefail
+      ensure_tls_secret() {
+        local ns="$NS_GAMEPLATFORM"
+        local secret_name="${TLS_SECRET_NAME:-gameplatform-tls}"
+        local crt_secret="${TLS_CRT_SECRET_NAME:-gameplatform-tls-crt}"
+        local key_secret="${TLS_KEY_SECRET_NAME:-gameplatform-tls-key}"
 
-      : "${CLOUDFLARE_RECORD_NAME:?Missing CLOUDFLARE_RECORD_NAME}"
-      : "${CLOUDFLARE_ZONE_ID:?Missing CLOUDFLARE_ZONE_ID}"
-      : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+        info "[tls] Fetching TLS cert/key from Secret Manager"
+        gcloud secrets versions access latest --secret="$crt_secret" > /tmp/cf-origin.crt
+        gcloud secrets versions access latest --secret="$key_secret" > /tmp/cf-origin.key
 
-      echo "[dns] Upserting Cloudflare record $CLOUDFLARE_RECORD_NAME -> $LB_IP"
+        info "[tls] Creating/updating Kubernetes TLS secret '$secret_name' in '$ns'"
+        kubectl -n "$ns" create secret tls "$secret_name" \
+          --cert=/tmp/cf-origin.crt \
+          --key=/tmp/cf-origin.key \
+          --dry-run=client -o yaml | kubectl apply -f -
+      }
 
-      REC_ID="$(curl -sS -X GET \
-        "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records?type=A&name=$CLOUDFLARE_RECORD_NAME" \
-        -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-        -H "Content-Type: application/json" \
-        | python3 -c "import sys,json; d=json.load(sys.stdin); r=d.get('result',[]); print(r[0]['id'] if r else '')")"
+      ensure_docker_secret() {
+        local ns="$1"
+        local secret_name="$2"
+        local username="$3"
+        local password="$4"
 
-      BODY="$(python3 -c "import json,os; print(json.dumps({
-        'type':'A',
-        'name':os.environ['CLOUDFLARE_RECORD_NAME'],
-        'content':os.environ['LB_IP'],
-        'ttl':1,
-        'proxied': True
-      }))")"
+        if [ -n "${username:-}" ] && [ -n "${password:-}" ]; then
+          info "[registry] Creating/updating $secret_name in $ns"
+          kubectl -n "$ns" create secret docker-registry "$secret_name" \
+            --docker-server=registry.gitlab.com \
+            --docker-username="$username" \
+            --docker-password="$password" \
+            --docker-email="devnull@example.com" \
+            --dry-run=client -o yaml | kubectl apply -f -
+        else
+          warn "[registry] Missing creds for $secret_name (skipping)"
+        fi
+      }
 
-      if [ -n "$REC_ID" ]; then
-        curl -sS -X PUT "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records/$REC_ID" \
-          -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-          -H "Content-Type: application/json" \
-          --data "$BODY" \
-          | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('success'), d"
-        echo "[dns] Updated existing record."
+      create_gitlab_regcreds() {
+        ensure_docker_secret "$NS_GAMEPLATFORM" "$K8S_REGCRED_GAMEPLATFORM" \
+          "${TF_VAR_gitlab_deploy_username_gameplatform:-}" "${TF_VAR_gitlab_deploy_password_gameplatform:-}"
+
+        ensure_docker_secret "$NS_GAMEPLATFORM" "$K8S_REGCRED_CHECKERS" \
+          "${TF_VAR_gitlab_deploy_username_checkers:-}" "${TF_VAR_gitlab_deploy_password_checkers:-}"
+
+        ensure_docker_secret "$NS_TICTACTOE" "$K8S_REGCRED_TICTACTOE" \
+          "${TF_VAR_gitlab_deploy_username_tictactoe:-}" "${TF_VAR_gitlab_deploy_password_tictactoe:-}"
+
+        ensure_docker_secret "$NS_GAMEPLATFORM" "$K8S_REGCRED_AIPLAYER_CHECKERS" \
+          "${TF_VAR_gitlab_deploy_username_aiplayer_checkers:-}" "${TF_VAR_gitlab_deploy_password_aiplayer_checkers:-}"
+
+        ensure_docker_secret "$NS_GAMEPLATFORM" "$K8S_REGCRED_ACL" \
+          "${TF_VAR_gitlab_deploy_username_acl:-}" "${TF_VAR_gitlab_deploy_password_acl:-}"
+      }
+
+      apply_k8s_secret_direct() {
+        info "[secrets] Applying Secret/$K8S_GAMEPLATFORM_SECRET from Secret Manager ($GAMEPLATFORM_SECRET_NAME)"
+        gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > /tmp/gameplatform.env
+        info "[secrets] Keys in env file:" && cut -d= -f1 /tmp/gameplatform.env | sed '/^\s*$/d' | sort
+
+        kubectl -n "$NS_GAMEPLATFORM" create secret generic "$K8S_GAMEPLATFORM_SECRET" \
+          --from-env-file=/tmp/gameplatform.env \
+          --dry-run=client -o yaml | kubectl apply -f -
+      }
+
+      reset_gameplatform_schema() {
+        if [ "${RESET_SCHEMA:-false}" != "true" ]; then
+          warn "[db] RESET_SCHEMA != true; skipping schema reset."
+          return 0
+        fi
+        info "[db] Resetting schema gameplatform (RESET_SCHEMA=true)"
+        kubectl -n "$NS_GAMEPLATFORM" exec deploy/app-postgres -- \
+          psql -U user -d gameplatform -v ON_ERROR_STOP=1 -c "
+            DROP SCHEMA IF EXISTS gameplatform CASCADE;
+            CREATE SCHEMA gameplatform;
+          "
+      }
+
+      apply_db_init_job() {
+        info "[db-init] Applying job: $JOB_DB_INIT_YAML"
+        kubectl -n "$NS_GAMEPLATFORM" apply -f "$JOB_DB_INIT_YAML"
+
+        if ! kubectl -n "$NS_GAMEPLATFORM" wait --for=condition=complete job/db-init-gameplatform --timeout="$WAIT_DEPLOY_TIMEOUT"; then
+          kubectl -n "$NS_GAMEPLATFORM" logs job/db-init-gameplatform --all-containers=true || true
+          err "[db-init] Job failed"
+        fi
+      }
+
+      wait_for_platform_healthy() {
+        info "[wait] Waiting for gameplatform backend to be healthy..."
+        kubectl -n "$NS_GAMEPLATFORM" run tmp-healthcheck \
+          --rm -i --restart=Never \
+          --image=curlimages/curl:8.5.0 -- \
+          sh -c '
+            for i in $(seq 1 120); do
+              code=$(curl -s -o /dev/null -w "%{http_code}" http://backend-app:8080/actuator/health || true)
+              if [ "$code" = "200" ]; then
+                echo "✔ platform is healthy"
+                exit 0
+              fi
+              echo "waiting for platform... ($i/120) got $code"
+              sleep 2
+            done
+            echo "✖ platform never became healthy"
+            exit 1
+          '
+      }
+
+      wait_for_platform_db_ready() {
+        local timeout_seconds="${1:-240}"
+        info "[wait] Waiting for DB tables (gameplatform.games) (timeout ${timeout_seconds}s)..."
+        local start now
+        start="$(date +%s)"
+        while true; do
+          if kubectl -n "$NS_GAMEPLATFORM" exec deploy/app-postgres -- \
+            psql -U "${POSTGRES_USER:-user}" -d "${POSTGRES_DB:-gameplatform}" -tAc \
+            "SELECT to_regclass('gameplatform.games') IS NOT NULL;" 2>/dev/null | grep -q t; then
+            info "[wait] gameplatform.games exists."
+            return 0
+          fi
+          now="$(date +%s)"
+          if [ $((now - start)) -ge "$timeout_seconds" ]; then
+            warn "[wait] Timed out waiting for DB tables."
+            return 1
+          fi
+          sleep 3
+        done
+      }
+
+      wait_for_rabbitmq_exchange() {
+        local vhost="${1:-/}"
+        local exchange="${2:-game-exchange}"
+        local timeout_seconds="${3:-180}"
+
+        info "[rabbitmq] Waiting for exchange '$exchange' in vhost '$vhost' (timeout ${timeout_seconds}s)..."
+        local start now rabbit_pod
+        start="$(date +%s)"
+        while true; do
+          rabbit_pod="$(kubectl -n "$NS_GAMEPLATFORM" get pod -l app=rabbitmq -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+          if [ -n "${rabbit_pod:-}" ]; then
+            if kubectl -n "$NS_GAMEPLATFORM" exec "$rabbit_pod" -- rabbitmqctl list_exchanges -p "$vhost" name 2>/dev/null \
+              | awk '{print $1}' | grep -qx "$exchange"; then
+              info "[rabbitmq] Exchange '$exchange' is present."
+              return 0
+            fi
+          fi
+          now="$(date +%s)"
+          if [ $((now - start)) -ge "$timeout_seconds" ]; then
+            warn "[rabbitmq] Timed out waiting for exchange '$exchange'."
+            return 1
+          fi
+          sleep 2
+        done
+      }
+
+      wait_for_rabbitmq_queue_consumer() {
+        local vhost="${1:-/}"
+        local queue="${2:-game-online}"
+        local timeout_seconds="${3:-180}"
+
+        info "[rabbitmq] Waiting for queue '$queue' consumer in vhost '$vhost' (timeout ${timeout_seconds}s)..."
+        local start now rabbit_pod consumers
+        start="$(date +%s)"
+        while true; do
+          rabbit_pod="$(kubectl -n "$NS_GAMEPLATFORM" get pod -l app=rabbitmq -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+          if [ -n "${rabbit_pod:-}" ]; then
+            consumers="$(
+              kubectl -n "$NS_GAMEPLATFORM" exec "$rabbit_pod" -- \
+                rabbitmqctl list_queues -p "$vhost" name consumers 2>/dev/null \
+              | awk -v q="$queue" '$1==q {print $2}'
+            )"
+            if [ -n "${consumers:-}" ] && [ "$consumers" -ge 1 ]; then
+              info "[rabbitmq] Queue '$queue' has consumers=$consumers."
+              return 0
+            fi
+          fi
+          now="$(date +%s)"
+          if [ $((now - start)) -ge "$timeout_seconds" ]; then
+            warn "[rabbitmq] Timed out waiting for consumer on queue '$queue'."
+            return 1
+          fi
+          sleep 2
+        done
+      }
+
+      wait_for_deploy_ready() {
+        local deploy="$1"
+        local timeout="${2:-300s}"
+        if ! kubectl -n "$NS_GAMEPLATFORM" get deploy "$deploy" >/dev/null 2>&1; then
+          warn "[wait] deployment/$deploy not found."
+          return 1
+        fi
+        kubectl -n "$NS_GAMEPLATFORM" rollout status "deployment/$deploy" --timeout="$timeout" || {
+          warn "[wait] deployment/$deploy did not become ready."
+          return 1
+        }
+      }
+
+      restart_games_safely() {
+        info "[games] Ensuring RabbitMQ topology + platform consumer first..."
+        wait_for_rabbitmq_exchange "/" "game-exchange" 180 || true
+        wait_for_rabbitmq_queue_consumer "/" "game-online" 180 || true
+
+        info "[games] Restarting game backends to republish online events..."
+        kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/tictactoe-backend 2>/dev/null || warn "No tictactoe-backend?"
+        kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/checkers-backend 2>/dev/null || warn "No checkers-backend?"
+        kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/chessgame-backend 2>/dev/null || warn "No chessgame-backend?"
+
+        kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/tictactoe-backend --timeout="$WAIT_DEPLOY_TIMEOUT" 2>/dev/null || true
+        kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/checkers-backend  --timeout="$WAIT_DEPLOY_TIMEOUT" 2>/dev/null || true
+        kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/chessgame-backend  --timeout="$WAIT_DEPLOY_TIMEOUT" 2>/dev/null || true
+      }
+
+      wait_for_games_registered() {
+        local expected="${1:-2}"
+        local timeout_seconds="${2:-240}"
+
+        info "[wait] Waiting for >= ${expected} games registered (timeout ${timeout_seconds}s)..."
+        local start now count
+        start="$(date +%s)"
+        while true; do
+          count="$(kubectl -n "$NS_GAMEPLATFORM" run "tmp-gamescheck-$(date +%s)" \
+            --rm -i --restart=Never \
+            --image=python:3.11-alpine -- \
+            sh -c 'python - << "PY"
+import json,urllib.request
+data=urllib.request.urlopen("http://backend-app:8080/api/platform/games").read().decode()
+print(len(json.loads(data)))
+PY' 2>/dev/null | head -n 1 | tr -cd '0-9' || echo 0)"
+          [ -z "$count" ] && count=0
+
+          if [ "$count" -ge "$expected" ]; then
+            info "[wait] Games registered: $count"
+            return 0
+          fi
+
+          now="$(date +%s)"
+          if [ $((now - start)) -ge "$timeout_seconds" ]; then
+            warn "[wait] Timed out waiting for games (have $count, expected $expected)."
+            return 1
+          fi
+
+          info "[wait] Have $count/$expected games, waiting..."
+          sleep 3
+        done
+      }
+
+      ensure_namespaces
+      ensure_tls_secret
+
+      apply_ingress_nginx
+
+      if lb_ip="$(wait_for_lb_ip)"; then
+        upsert_cloudflare "$CLOUDFLARE_RECORD_NAME" "$lb_ip"
+        upsert_cloudflare "$CLOUDFLARE_CHESS_RECORD_NAME" "$lb_ip"
       else
-        curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/dns_records" \
-          -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-          -H "Content-Type: application/json" \
-          --data "$BODY" \
-          | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('success'), d"
-        echo "[dns] Created new record."
+        warn "[dns] ingress external IP never appeared; skipping Cloudflare."
       fi
 
-    - |
-      kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry gitlab-regcred-gameplatform \
-        --docker-server=registry.gitlab.com \
-        --docker-username="$TF_VAR_gitlab_deploy_username_gameplatform" \
-        --docker-password="$TF_VAR_gitlab_deploy_password_gameplatform" \
-        --docker-email="devnull@example.com" \
-        --dry-run=client -o yaml | kubectl apply -f -
+      create_gitlab_regcreds
+      apply_k8s_secret_direct
 
-    - |
-      kubectl -n "$NS_TICTACTOE" create secret docker-registry gitlab-regcred-tictactoe \
-        --docker-server=registry.gitlab.com \
-        --docker-username="$TF_VAR_gitlab_deploy_username_tictactoe" \
-        --docker-password="$TF_VAR_gitlab_deploy_password_tictactoe" \
-        --docker-email="devnull@example.com" \
-        --dry-run=client -o yaml | kubectl apply -f -
-    - |
-      kubectl -n "$NS_GAMEPLATFORM" create secret docker-registry gitlab-regcred-checkers \
-        --docker-server=registry.gitlab.com \
-        --docker-username="$TF_VAR_gitlab_deploy_username_checkers" \
-        --docker-password="$TF_VAR_gitlab_deploy_password_checkers" \
-        --docker-email="devnull@example.com" \
-        --dry-run=client -o yaml | kubectl apply -f -
-    # hard-coded .env naam, kunnen we in principe nog veranderen if we want
-    - |
-      set -euo pipefail
-      : "${GAMEPLATFORM_SECRET_NAME:=gameplatform-env}"
-      echo "Fetching Secret Manager secret: $GAMEPLATFORM_SECRET_NAME"
-      gcloud secrets versions access latest --secret="$GAMEPLATFORM_SECRET_NAME" > /tmp/gameplatform.env
-      
-      echo "[secrets] Keys in env file:" && cut -d= -f1 /tmp/gameplatform.env | sed '/^\s*$/d' | sort
+      info "[k8s] Applying core infra (Postgres, RabbitMQ)"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$INFRA_POSTGRES"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$INFRA_RABBITMQ"
 
-      kubectl -n "$NS_GAMEPLATFORM" create secret generic gameplatform-secrets \
-        --from-env-file=/tmp/gameplatform.env \
-        --dry-run=client -o yaml | kubectl apply -f -
-    # Origin certificaat
-    - |
-      : "${TLS_SECRET_NAME:=gameplatform-tls}"
-      : "${TLS_CRT_SECRET_NAME:=gameplatform-tls-crt}"
-      : "${TLS_KEY_SECRET_NAME:=gameplatform-tls-key}"
+      info "[k8s] Waiting for Postgres..."
+      kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/app-postgres --timeout="$WAIT_DEPLOY_TIMEOUT"
 
-      gcloud secrets versions access latest --secret="$TLS_CRT_SECRET_NAME" > /tmp/cf-origin.crt
-      gcloud secrets versions access latest --secret="$TLS_KEY_SECRET_NAME" > /tmp/cf-origin.key
+      reset_gameplatform_schema
 
-      kubectl -n "$NS_GAMEPLATFORM" create secret tls "$TLS_SECRET_NAME" \
-        --cert=/tmp/cf-origin.crt \
-        --key=/tmp/cf-origin.key \
-        --dry-run=client -o yaml | kubectl apply -f -
+      info "[k8s] Waiting for RabbitMQ..."
+      kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/rabbitmq --timeout="$WAIT_DEPLOY_TIMEOUT"
 
-    - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
-    - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/checkers/
-    # tictactoe stack 
-    - kubectl apply -n "$NS_GAMEPLATFORM"  -f k8s/tictactoe/ || true
-    - kubectl -n "$NS_GAMEPLATFORM" get deploy | grep tictactoe || true
-    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/tictactoe-backend  --timeout=600s
-    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/tictactoe-frontend --timeout=600s
+      apply_db_init_job
 
+      info "[k8s] Applying gameplatform first: $K8S_GAMEPLATFORM_DIR"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_GAMEPLATFORM_DIR"
+      kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app --timeout="$WAIT_DEPLOY_TIMEOUT"
+      wait_for_platform_healthy
 
-    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/idp-keycloak --timeout=300s || true
-    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app  --timeout=300s || true
-    - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/frontend-app --timeout=300s || true
+      wait_for_rabbitmq_exchange "/" "game-exchange" 180 || true
+      wait_for_rabbitmq_queue_consumer "/" "game-online" 180 || true
+      wait_for_platform_db_ready 240 || true
 
-# Dit doet een rolling update voor HEEL de stack, is dit de beste manier om hierover te gaan of moeten we enkel maar een paar stukken tegelijkertijd aanpakken?
+      info "[k8s] Applying games + ACL"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHECKERS_DIR"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_TICTACTOE_DIR"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHESS_DIR"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_ACL_YAML"
+
+      wait_for_deploy_ready "tictactoe-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+      wait_for_deploy_ready "checkers-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+      wait_for_deploy_ready "chessgame-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+      wait_for_deploy_ready "acl-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+
+      restart_games_safely
+
+      wait_for_games_registered 2 240 || true
+
+      info "[k8s] Waiting for platform rollouts"
+      kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/idp-keycloak --timeout="$WAIT_DEPLOY_TIMEOUT" || true
+      kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app  --timeout="$WAIT_DEPLOY_TIMEOUT" || true
+      kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/frontend-app --timeout="$WAIT_DEPLOY_TIMEOUT" || true
+
+      info "[k8s] Status:"
+      kubectl -n "$NS_GAMEPLATFORM" get ingress -o wide || true
+      kubectl -n "$NS_GAMEPLATFORM" get pods -o wide || true
+
+      info "Deploy done."
+
+# Optional: keep your reroll job, but reuse the shared setup
 deploy:reroll-stack:
   stage: deploy
   extends: .gcloud-kubectl
@@ -268,12 +526,13 @@ deploy:reroll-stack:
     - job: terraform:apply
   when: manual
   script:
-    - set -euo pipefail
-
-    # Apply manifests first (creates/updates resources)
-    - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
     - |
-      kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/checkers/
+      set -euo pipefail
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_GAMEPLATFORM_DIR"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_TICTACTOE_DIR"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHESS_DIR"
+      kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHECKERS_DIR" || true
+
       echo "[roll] Restarting all deployments in $NS_GAMEPLATFORM"
       kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment --all
 
@@ -282,25 +541,13 @@ deploy:reroll-stack:
         kubectl -n "$NS_GAMEPLATFORM" rollout status "$d" --timeout=600s
       done
 
-
 terraform:destroy:
-  image:
-    name: hashicorp/terraform:1.14
-    entrypoint: [""]
+  extends: .terraform
   stage: destroy
   when: manual
   resource_group: terraform
   needs: []
   allow_failure: false
   script:
-    - |
-      if [ -f "$GCP_SA_KEY_JSON" ]; then
-        cp "$GCP_SA_KEY_JSON" /tmp/gcp-key.json
-      else
-        printf '%s' "$GCP_SA_KEY_JSON" | tr -d '\r' > /tmp/gcp-key.json
-      fi
-    - export GOOGLE_APPLICATION_CREDENTIALS=/tmp/gcp-key.json
-    - export TF_VAR_credentials_file="/tmp/gcp-key.json"
-    - cd "$TF_ROOT"
     - terraform init
     - terraform destroy -auto-approve

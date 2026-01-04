@@ -12,13 +12,41 @@ data:
       root /usr/share/nginx/html;
       index index.html;
 
-      # Fix: absolute asset paths in index.html omzetten naar /chessgame/assets/...
+      # Rewrite hardcoded API base inside JS bundles
       sub_filter_once off;
-      sub_filter_types text/html;
-      sub_filter 'href="/assets/' 'href="/chessgame/assets/';
-      sub_filter 'src="/assets/'  'src="/chessgame/assets/';
+      sub_filter_types application/javascript text/javascript;
+      sub_filter 'http://localhost:8080' '';
 
+      # Serve JS without compression so sub_filter can work reliably
+      location ~* \.js$ {
+        gzip off;
+        add_header Cache-Control "no-store";
+        try_files $uri =404;
+      }
+
+      # Backend API proxy (same-origin /api)
+      location /api/ {
+        proxy_pass http://app-chessgame-back:8080/api/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+      }
+
+      # Static assets strictly
+      location /assets/ {
+        try_files $uri =404;
+        access_log off;
+        add_header Cache-Control "no-store";
+      }
+
+      location = /vite.svg {
+        try_files $uri =404;
+      }
+
+      # SPA fallback
       location / {
         try_files $uri $uri/ /index.html;
       }
     }
+
