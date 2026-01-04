@@ -432,11 +432,11 @@ deploy:k8s:
             --rm -i --restart=Never \
             --image=python:3.11-alpine -- \
             sh -c 'python - << "PY"
-import json,urllib.request
-data=urllib.request.urlopen("http://backend-app:8080/api/platform/games").read().decode()
-print(len(json.loads(data)))
-PY' 2>/dev/null | head -n 1 | tr -cd '0-9' || echo 0)"
-          [ -z "$count" ] && count=0
+        import json,urllib.request
+        data=urllib.request.urlopen("http://backend-app:8080/api/platform/games").read().decode()
+        print(len(json.loads(data)))
+        PY' 2>/dev/null | head -n 1 | tr -cd '0-9' || echo 0)"
+                  [ -z "$count" ] && count=0
 
           if [ "$count" -ge "$expected" ]; then
             info "[wait] Games registered: $count"
