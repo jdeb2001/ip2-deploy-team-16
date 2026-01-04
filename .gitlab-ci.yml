@@ -249,8 +249,12 @@ deploy:k8s:
 
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/gameplatform/
     - kubectl apply -n "$NS_GAMEPLATFORM" -f k8s/checkers/
-    # voorlopig in commentaar totdat we daadwerkelijk onze tictactoe infrastructuur hebben maar voor nnu is dit voldoende
-    # - kubectl apply -n "$NS_TICTACTOE"   -f k8s/tictactoe/ || true
+    # tictactoe stack 
+    - kubectl apply -n "$NS_TICTACTOE"   -f k8s/tictactoe/ || true
+    - kubectl -n "$NS_TICTACTOE" get deploy
+    - kubectl -n "$NS_TICTACTOE" rollout status deployment/tictactoe-backend  --timeout=600s
+    - kubectl -n "$NS_TICTACTOE" rollout status deployment/tictactoe-frontend --timeout=600s
+
 
     - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/idp-keycloak --timeout=300s || true
     - kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app  --timeout=300s || true
