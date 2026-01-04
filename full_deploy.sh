@@ -18,6 +18,8 @@ NS_TICTACTOE="${NS_TICTACTOE:-tictactoe}"
 K8S_NGINX_INGRESS_YAML="${K8S_NGINX_INGRESS_YAML:-k8s/nginx/ingress-nginx.yaml}"
 K8S_GAMEPLATFORM_DIR="${K8S_GAMEPLATFORM_DIR:-k8s/gameplatform}"
 K8S_CHECKERS_DIR="${K8S_CHECKERS_DIR:-k8s/checkers}"
+K8S_TICTACTOE_DIR="${K8S_TICTACTOE_DIR:-k8s/tictactoe}"
+K8S_CHESS_DIR="${K8S_CHESS_DIR:-k8s/chess}"
 K8S_ACL_YAML="${K8S_ACL_YAML:-k8s/acl/acl.yaml}"
 JOB_DB_INIT_YAML="${JOB_DB_INIT_YAML:-k8s/db-init-job.yaml}"
 
@@ -325,6 +327,8 @@ wait_rollouts() {
   kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/frontend-app --timeout="$WAIT_DEPLOY_TIMEOUT" || true
 }
 
+
+
 show_status() {
   info "[k8s] Ingress:"
   kubectl -n "$NS_GAMEPLATFORM" get ingress -o wide || true
@@ -343,6 +347,247 @@ apply_db_init_job() {
     err "[db-init] Job failed"
   fi
 }
+
+wait_for_rabbitmq_exchange() {
+  local ns="$1"
+  local vhost="${2:-/}"
+  local exchange="${3:-game-exchange}"
+  local timeout_seconds="${4:-120}"
+
+  info "[rabbitmq] Waiting for exchange '$exchange' in vhost '$vhost' (timeout ${timeout_seconds}s)..."
+
+  local start
+  start="$(date +%s)"
+
+  while true; do
+    local rabbit_pod
+    rabbit_pod="$(kubectl -n "$ns" get pod -l app=rabbitmq -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+
+    if [[ -n "${rabbit_pod:-}" ]]; then
+      if kubectl -n "$ns" exec "$rabbit_pod" -- rabbitmqctl list_exchanges -p "$vhost" name 2>/dev/null \
+        | awk '{print $1}' | grep -qx "$exchange"; then
+        info "[rabbitmq] Exchange '$exchange' is present."
+        return 0
+      fi
+    fi
+
+    local now
+    now="$(date +%s)"
+    if (( now - start >= timeout_seconds )); then
+      warn "[rabbitmq] Timed out waiting for exchange '$exchange'. Continuing anyway."
+      return 1
+    fi
+
+    sleep 2
+  done
+}
+
+restart_checkers_safely() {
+  local ns="$1"
+
+  # Wait for rabbit + topology that checkers needs
+  wait_for_rabbitmq_exchange "$ns" "/" "game-exchange" 180 || true
+
+  info "[checkers] Restarting checkers-backend after RabbitMQ topology is ready..."
+  kubectl -n "$ns" rollout restart deployment/checkers-backend || warn "Could not restart checkers-backend"
+  kubectl -n "$ns" rollout status deployment/checkers-backend --timeout="$WAIT_DEPLOY_TIMEOUT" || true
+}
+
+reset_gameplatform_schema() {
+  info "[db] Resetting schema gameplatform (dev/test only)"
+  kubectl -n "$NS_GAMEPLATFORM" exec deploy/app-postgres -- \
+    psql -U user -d gameplatform -v ON_ERROR_STOP=1 -c "
+      DROP SCHEMA IF EXISTS gameplatform CASCADE;
+      CREATE SCHEMA gameplatform;
+    "
+}
+
+wait_for_platform_healthy() {
+  info "[wait] Waiting for gameplatform backend to be healthy..."
+
+  kubectl -n "$NS_GAMEPLATFORM" run tmp-healthcheck \
+    --rm -i --restart=Never \
+    --image=curlimages/curl:8.5.0 -- \
+    sh -c '
+      for i in $(seq 1 120); do
+        code=$(curl -s -o /dev/null -w "%{http_code}" \
+          http://backend-app:8080/actuator/health || true)
+        if [ "$code" = "200" ]; then
+          echo "✔ platform is healthy"
+          exit 0
+        fi
+        echo "waiting for platform... ($i/120) got $code"
+        sleep 2
+      done
+      echo "✖ platform never became healthy"
+      exit 1
+    '
+}
+
+wait_for_platform_db_ready() {
+  local ns="$1"
+  local timeout_seconds="${2:-180}"
+
+  info "[wait] Waiting for platform DB schema/tables to exist (timeout ${timeout_seconds}s)..."
+  local start now
+  start="$(date +%s)"
+
+  while true; do
+    # Query Postgres directly (in-cluster) to see if schema + table exists
+    if kubectl -n "$ns" exec deploy/app-postgres -- \
+      psql -U "${POSTGRES_USER:-user}" -d "${POSTGRES_DB:-gameplatform}" -tAc \
+      "SELECT to_regclass('gameplatform.games') IS NOT NULL;" 2>/dev/null | grep -q t; then
+      info "[wait] gameplatform.games exists."
+      return 0
+    fi
+
+    now="$(date +%s)"
+    if (( now - start >= timeout_seconds )); then
+      warn "[wait] Timed out waiting for DB tables."
+      return 1
+    fi
+    sleep 3
+  done
+}
+
+wait_for_games_registered() {
+  local ns="$1"
+  local expected="${2:-1}"
+  local timeout_seconds="${3:-240}"
+
+  info "[wait] Waiting for >= ${expected} games to be registered (timeout ${timeout_seconds}s)..."
+  local start now
+  start="$(date +%s)"
+
+  while true; do
+    local count
+    # CHANGED: Added "| head -n 1 | tr -cd '0-9'" to strip the "pod deleted" message and newlines
+    count="$(kubectl -n "$ns" run "tmp-gamescheck-$(date +%s)" \
+      --rm -i --restart=Never \
+      --image=python:3.11-alpine -- \
+      sh -c 'python - << "PY"
+import json,urllib.request
+data=urllib.request.urlopen("http://backend-app:8080/api/platform/games").read().decode()
+print(len(json.loads(data)))
+PY' 2>/dev/null | head -n 1 | tr -cd '0-9' || echo 0)"
+
+    # Safety check: if count is empty (e.g. connection failed), treat it as 0
+    [[ -z "$count" ]] && count=0
+
+    if [[ "$count" -ge "$expected" ]]; then
+      info "[wait] Games registered: $count"
+      return 0
+    fi
+
+    now="$(date +%s)"
+    if (( now - start >= timeout_seconds )); then
+      warn "[wait] Timed out waiting for games (have $count, expected $expected)."
+      return 1
+    fi
+
+    info "[wait] Have $count/$expected games, waiting..."
+    sleep 3
+  done
+}
+
+wait_for_rabbitmq_queue_consumer() {
+  local ns="$1"
+  local vhost="${2:-/}"
+  local queue="${3:-game-online}"
+  local timeout_seconds="${4:-180}"
+
+  info "[rabbitmq] Waiting for queue '$queue' to have a consumer in vhost '$vhost' (timeout ${timeout_seconds}s)..."
+  local start now
+  start="$(date +%s)"
+
+  while true; do
+    local rabbit_pod
+    rabbit_pod="$(kubectl -n "$ns" get pod -l app=rabbitmq -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+
+    if [[ -n "${rabbit_pod:-}" ]]; then
+      # output: name messages_ready messages_unacknowledged consumers
+      # we want the "consumers" column > 0 for our queue
+      local consumers
+      consumers="$(
+        kubectl -n "$ns" exec "$rabbit_pod" -- \
+          rabbitmqctl list_queues -p "$vhost" name consumers 2>/dev/null \
+        | awk -v q="$queue" '$1==q {print $2}'
+      )"
+
+      if [[ -n "${consumers:-}" ]] && [[ "$consumers" -ge 1 ]]; then
+        info "[rabbitmq] Queue '$queue' has consumers=$consumers."
+        return 0
+      fi
+    fi
+
+    now="$(date +%s)"
+    if (( now - start >= timeout_seconds )); then
+      warn "[rabbitmq] Timed out waiting for consumer on queue '$queue'."
+      return 1
+    fi
+    sleep 2
+ 
+  done
+}
+
+
+restart_games_safely() {
+  local ns="$1"
+
+  # Exchange + platform consumer ready
+  wait_for_rabbitmq_exchange "$ns" "/" "game-exchange" 180 || true
+  wait_for_rabbitmq_queue_consumer "$ns" "/" "game-online" 180 || true
+
+  info "[games] Restarting game backends to republish 'online' events..."
+  kubectl -n "$ns" rollout restart deployment/tictactoe-backend 2>/dev/null || warn "No tictactoe-backend deployment?"
+  kubectl -n "$ns" rollout restart deployment/checkers-backend 2>/dev/null || warn "No checkers-backend deployment?"
+  kubectl -n "$ns" rollout restart deployment/chessgame-backend 2>/dev/null || warn "No chessgame-backend deployment?"
+
+  kubectl -n "$ns" rollout status deployment/tictactoe-backend --timeout="$WAIT_DEPLOY_TIMEOUT" 2>/dev/null || true
+  kubectl -n "$ns" rollout status deployment/checkers-backend  --timeout="$WAIT_DEPLOY_TIMEOUT" 2>/dev/null || true
+  kubectl -n "$ns" rollout status deployment/chessgame-backend  --timeout="$WAIT_DEPLOY_TIMEOUT" 2>/dev/null || true
+}
+
+
+wait_for_deploy_exists() {
+  local ns="$1"
+  local deploy="$2"
+  local timeout_seconds="${3:-120}"
+
+  info "[wait] Waiting for deployment/$deploy to exist (timeout ${timeout_seconds}s)..."
+  local start now
+  start="$(date +%s)"
+
+  while true; do
+    if kubectl -n "$ns" get deploy "$deploy" >/dev/null 2>&1; then
+      return 0
+    fi
+    now="$(date +%s)"
+    if (( now - start >= timeout_seconds )); then
+      return 1
+    fi
+    sleep 2
+  done
+}
+
+wait_for_deploy_ready() {
+  local ns="$1"
+  local deploy="$2"
+  local timeout="${3:-300s}"
+
+  wait_for_deploy_exists "$ns" "$deploy" 120 || {
+    warn "[wait] deployment/$deploy did not appear."
+    return 1
+  }
+
+  kubectl -n "$ns" rollout status "deployment/$deploy" --timeout="$timeout" || {
+    warn "[wait] deployment/$deploy did not become ready."
+    return 1
+  }
+  return 0
+}
+
+
 
 
 
@@ -395,6 +640,8 @@ do_deploy() {
   info "[k8s] Waiting for Postgres..."
   kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/app-postgres --timeout="$WAIT_DEPLOY_TIMEOUT"
 
+  reset_gameplatform_schema
+
   info "[k8s] Waiting for RabbitMQ..."
   kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/rabbitmq --timeout="$WAIT_DEPLOY_TIMEOUT"
 
@@ -403,15 +650,33 @@ do_deploy() {
   apply_db_init_job
 
   # STAGE 3: applications and restarts
-  info "[k8s] Applying applications now"
+  info "[k8s] Applying gameplatform first"
   kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_GAMEPLATFORM_DIR"
+  # wait for backend to be ready
+  kubectl -n "$NS_GAMEPLATFORM" rollout status deployment/backend-app --timeout="$WAIT_DEPLOY_TIMEOUT"
+  wait_for_platform_healthy
+
+  # ensure rabbit topology is up
+  wait_for_rabbitmq_exchange "$NS_GAMEPLATFORM" "/" "game-exchange" 180 || true
+  wait_for_rabbitmq_queue_consumer "$NS_GAMEPLATFORM" "/" "game-online" 180 || true
+
+  # wait for database tables to be created
+  wait_for_platform_db_ready "$NS_GAMEPLATFORM" 240 || true
+
+  # THEN deploy the games
   kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHECKERS_DIR"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_TICTACTOE_DIR"
+  kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_CHESS_DIR"
   kubectl apply -n "$NS_GAMEPLATFORM" -f "$K8S_ACL_YAML"
 
-  info "[k8s] Restarting backend for fresh database connection..."
-  kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/backend-app
-  # fixes checkers backend race condition
-  kubectl -n "$NS_GAMEPLATFORM" rollout restart deployment/checkers-backend || warn "Could not restart checkers-backend (check deployment name?)"
+  wait_for_deploy_ready "$NS_GAMEPLATFORM" "tictactoe-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+  wait_for_deploy_ready "$NS_GAMEPLATFORM" "checkers-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+  wait_for_deploy_ready "$NS_GAMEPLATFORM" "chessgame-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+  wait_for_deploy_ready "$NS_GAMEPLATFORM" "acl-backend" "$WAIT_DEPLOY_TIMEOUT" || true
+
+  restart_games_safely "$NS_GAMEPLATFORM"
+
+  wait_for_games_registered "$NS_GAMEPLATFORM" 2 240 || true
 
   # STAGE 4: final verification
   info "[k8s] Waiting for rollouts"

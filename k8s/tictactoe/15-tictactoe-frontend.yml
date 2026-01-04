@@ -18,6 +18,7 @@ spec:
       containers:
         - name: tictactoe-frontend
           image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/tictactoe/frontend:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 3001
 ---

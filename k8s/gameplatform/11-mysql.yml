@@ -44,7 +44,7 @@ spec:
               mountPath: /var/lib/mysql
       volumes:
         - name: mysql-data
-          emptyDir: {} # TODO: PVC in prod
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

@@ -41,6 +41,8 @@ spec:
             - configMapRef:
                 name: checkers-config
           env:
+            - name: GAME_CHECKERS_BACKEND_URL
+              value: "http://checkers-backend:8084/api/games"
             - name: SPRING_RABBITMQ_USERNAME
               valueFrom:
                 secretKeyRef:

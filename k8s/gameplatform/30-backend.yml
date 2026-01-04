@@ -4,7 +4,7 @@ metadata:
   name: backend-app
   namespace: gameplatform
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: backend-app
@@ -47,8 +47,6 @@ spec:
             initialDelaySeconds: 45
             periodSeconds: 10
           env:
-            - name: LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB
-              value: "DEBUG"
             - name: SERVER_FORWARD_HEADERS_STRATEGY
               value: "framework"
             - name: SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES
@@ -134,6 +132,17 @@ spec:
               value: "checkers"
             - name: GAME_CHECKERS_BACKEND_URL
               value: "http://checkers-backend:8084/api"
+            - name: PAYMENT_REDIRECT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: PAYMENT_REDIRECT_URL
+            - name: PAYMENT_CATALOG_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: gameplatform-config
+                  key: PAYMENT_CATALOG_API_URL
+
 
 
 ---

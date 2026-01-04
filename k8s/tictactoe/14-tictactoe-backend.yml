@@ -31,6 +31,7 @@ spec:
       containers:
         - name: tictactoe-backend
           image: registry.gitlab.com/kdg-ti/integratieproject-j3/teams-25-26/team16/tictactoe/backend:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8083
           env:
@@ -38,7 +39,7 @@ spec:
             
             # Frontend URL (blijft hetzelfde)
             - name: GAME_TICTACTOE_FRONTEND_URL
-              value: "tictactoe"
+              value: "/tictactoe"
             
             # Backend URL: Hier is /api toegevoegd zodat het platform de juiste route pakt
             - name: GAME_TICTACTOE_BACKEND_URL
